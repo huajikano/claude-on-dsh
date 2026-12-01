@@ -59,11 +59,16 @@ const end = source.indexOf('`', start)
 if (end < 0) throw new Error('could not find the end of the stylesheet template')
 
 const current = source.slice(start, end)
-const next = `\n${css.replace(/\s+$/, '')}\n`
-const changed = current !== next
-console.log(`stylesheet: ${current.length} -> ${next.length} chars (${changed ? 'changed' : 'identical'})`)
-if (check) process.exit(changed ? 1 : 0)
-if (!changed) process.exit(0)
+// client.js is checked in with CRLF on Windows while panel.css is authored the
+// same way, so compare and rewrite with a single EOL style. Comparing raw text
+// made the check fail on line endings alone after any editor touched the file.
+const eol = current.includes('\r\n') ? '\r\n' : '\n'
+const normalized = css.replace(/\r\n/g, '\n').replace(/\s+$/, '')
+const next = eol + normalized.replace(/\n/g, eol) + eol
+const same = current.replace(/\r\n/g, '\n') === next.replace(/\r\n/g, '\n')
+console.log(`stylesheet: ${current.length} -> ${next.length} chars (${same ? 'identical' : 'changed'})`)
+if (check) process.exit(same ? 0 : 1)
+if (same) process.exit(0)
 
 writeFileSync(CLIENT, source.slice(0, start) + next + source.slice(end), 'utf8')
 console.log(`wrote ${CLIENT}`)

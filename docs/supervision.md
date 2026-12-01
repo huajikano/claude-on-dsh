@@ -148,6 +148,14 @@ supervision:
 - `POST /claude-session/fork`：标记指定项目 session，下次 Claude 调用基于它 Fork；不会立即产生额外调用。
 监工不会更改 DSH 的沙箱/审批设置，不会提高原生目标轮次上限，也不会自动启用 dsh-claude 或 dsh-claude-style。独立运行所需的只是 Claude CLI/SDK；桌面路径沿用本插件已有的桌面启动配置。
 
+## 工作流纪律与可核验的关口
+
+「工作流注入」开启后，纪律作为系统提示词段落进入每个 DSH 会话（包括不是本插件派发的对话）。它只补一件事：DSH 自己在 `<available_skills>` 提醒里已经要求「动手前先调 `skill`」，但没说要选哪个，模型于是按 description 各挑各的（真实会话里出现过 frontend-design、dsh-doc 等）。这段纪律把 superpowers 定为开发类请求的默认工作流，并说明问答类请求不加载、skills 列表里没有它时怎么退化。纪律刻意写得很短——方法论由 skill 正文提供，这里重复只会和它打架。
+
+提示词只能要求，不能强制。所以监工另有一条不依赖模型配合的检查：它从会话的工具调用记录里读出 `workflowGates`（`skill`、`planned`、`verification`、`codeChanges`），随证据一起交给判定方；判定返回 `complete` 时，若本轮改过源码却没有任何测试/构建/lint 命令，`validateSupervisionDecision` 会把它降级为 `wait` 并说明原因。桌面引擎走的是同一条判定，关口随待审任务一起持久化，重启后仍然生效。
+
+这条检查刻意只认调用记录：模型自称"已加载 skill"或"已跑测试"不算数。plan 模式不设此限，因为规划期本来就不改文件。
+
 ## 验证边界
 
 自动测试以可控的宿主事件、模型返回和文件系统重启场景验证状态机，并通过 Host 路由测试验证设置迁移与决策提交。它们不代表已经在每种 Claude Desktop 版本中做了真实窗口自动化；本次没有把桌面待审回填描述成无人值守能力。

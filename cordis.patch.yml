@@ -54,6 +54,11 @@
         firstQuestionInSession: false
         # Only new root-session turn endings are monitored. Desktop mode uses
         # a local MCP tool connection (or manual reply), not automatic chat input.
+        # workflowInject registers a system-prompt section in every DSH
+        # conversation: load superpowers for development tasks, write a
+        # todo_write plan before editing, and run a real check before claiming
+        # completion. Off by default; editable in the panel.
+        workflowInject: false
         supervision:
           enabled: true
           sleepMode: false

@@ -1253,6 +1253,8 @@ export function apply(ctx, config = {}) {
     defaultAction: 'none',
     dailyBudgetUsd: 5,
     taskMode: 'execute',
+    // Whether every DSH conversation carries the workflow discipline section.
+    workflowInject: false,
   }
   try {
     Object.assign(
@@ -1996,6 +1998,105 @@ export function apply(ctx, config = {}) {
     },
     logger: (line) => ctx.logger?.info?.(line),
   })
+  /**
+   * Inject the workflow discipline into every DSH conversation.
+   *
+   * `systemPrompt.section()` is the host's own seam for this: the section is
+   * assembled into the system prompt of every turn, so the discipline applies
+   * to conversations this plugin never dispatches — which is the point. It is
+   * registered and disposed with the setting, so turning the switch off removes
+   * it from the next assembly rather than leaving a stale paragraph behind.
+   *
+   * Hosts without the service simply get no injection; that is not an error,
+   * because an older Host predates the section API.
+   */
+  const WORKFLOW_SECTION = 'claude-on-dsh:workflow-discipline'
+  let workflowSectionOff = null
+  let workflowSectionText = ''
+  let workflowSectionForeign = false
+  let workflowSectionError = ''
+
+  /** The service, or null. Read through ctx.get so an older Host just returns null. */
+  function workflowService() {
+    try {
+      const service = typeof ctx.get === 'function' ? ctx.get('systemPrompt') : ctx.systemPrompt
+      return service && typeof service.section === 'function' ? service : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Bring the live section in line with the setting.
+   *
+   * Everything here is defensive on purpose: this runs during plugin load and
+   * on every settings save, and a Host upgrade that renames or drops the
+   * service must degrade to "no injection", never to a failed plugin load.
+   */
+  function syncWorkflowSection({ force = false } = {}) {
+    try {
+      const wanted = acceptanceSettings.workflowInject === true
+      const text = wanted ? prompts.render('workflowDiscipline') : ''
+      // A section holds its text from registration time, so an edited prompt has
+      // to be re-registered rather than mutated.
+      if (wanted && workflowSectionOff && !force && text === workflowSectionText) return
+      // The name belongs to an instance that has not been disposed. Retrying on
+      // every settings save would just log the same warning again, so wait for
+      // the switch to be turned off and on before trying to claim it.
+      if (wanted && workflowSectionForeign && !force) return
+      if (workflowSectionOff) {
+        try { workflowSectionOff() } catch {}
+        workflowSectionOff = null
+        workflowSectionText = ''
+      }
+      if (!wanted) {
+        if (workflowSectionForeign) {
+          ctx.logger?.warn?.(`[claude-on-dsh] 工作流段落由其它实例注册，无法移除（${WORKFLOW_SECTION}）。`)
+          // Clear it so turning the switch back on makes one fresh attempt: by
+          // then the other instance may well have been disposed.
+          workflowSectionForeign = false
+        }
+        return
+      }
+      const service = workflowService()
+      if (!service) {
+        if (!workflowSectionError) {
+          workflowSectionError = '当前 Host 没有 systemPrompt 服务'
+          ctx.logger?.warn?.('[claude-on-dsh] 工作流注入不可用：当前 Host 没有 systemPrompt 服务。')
+        }
+        return
+      }
+      let base
+      try { base = typeof service.getSectionOrder === 'function' ? service.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX') : undefined } catch {}
+      workflowSectionOff = service.section({
+        name: WORKFLOW_SECTION,
+        // Right after the persona: it shapes behaviour, while the tool sections
+        // carry the operating detail. A Host that renames the constant yields
+        // undefined here and the literal below keeps the section valid.
+        order: Number.isFinite(base) ? base + 10 : 10,
+        text,
+      })
+      workflowSectionText = text
+      workflowSectionForeign = false
+      workflowSectionError = ''
+    } catch (error) {
+      // "already registered" means a previous instance still owns the name. The
+      // plugin must stay usable, so it records the fact instead of retrying.
+      const message = messageOf(error)
+      if (/already registered/i.test(message)) workflowSectionForeign = true
+      workflowSectionError = message
+      workflowSectionOff = null
+      ctx.logger?.warn?.(`[claude-on-dsh] 工作流注入失败：${message}`)
+    }
+  }
+
+  ctx.effect(() => () => {
+    try { workflowSectionOff?.() } catch {}
+    workflowSectionOff = null
+    workflowSectionText = ''
+  }, 'claude-on-dsh: workflow section')
+  syncWorkflowSection()
+
   ctx.effect(() => {
     const timer = setInterval(() => {
       if (acceptanceSettings.supervision.enabled && acceptanceSettings.supervision.engine === 'desktop') {
@@ -2498,6 +2599,17 @@ export function apply(ctx, config = {}) {
         firstQuestionInSession: settings.firstQuestionInSession,
         engine: settings.engine,
         dispatchAgentPreset: settings.dispatchAgentPreset,
+      },
+      // Whether the discipline section is actually in the live prompt, so the
+      // panel can show "on" only when it is on. A setting that could not be
+      // applied (Host without the service, another instance owning the name)
+      // reports why instead of looking successful.
+      workflowInject: {
+        wanted: acceptanceSettings.workflowInject === true,
+        active: Boolean(workflowSectionOff),
+        service: Boolean(workflowService()),
+        foreign: workflowSectionForeign,
+        error: workflowSectionError,
       },
       desktop: { found: Boolean(desktop.path), path: desktop.path, source: desktop.source },
       ccSwitch: {
@@ -3022,7 +3134,10 @@ export function apply(ctx, config = {}) {
       methods: ['GET', 'POST'],
       handler: endpoint(async (request) => {
         if (request.method === 'GET') return json({ items: prompts.list() })
-        return json({ items: await prompts.save(await readBody(request)) })
+        const items = await prompts.save(await readBody(request))
+        // Editing the discipline prompt has to reach the live section too.
+        syncWorkflowSection({ force: true })
+        return json({ items })
       }),
     },
     {
@@ -3773,6 +3888,9 @@ export function apply(ctx, config = {}) {
           if (typeof body.autoPrompt === 'boolean') {
             acceptanceSettings.autoPrompt = body.autoPrompt
           }
+          if (typeof body.workflowInject === 'boolean') {
+            acceptanceSettings.workflowInject = body.workflowInject
+          }
           if (body.defaultAction === 'claude' || body.defaultAction === 'none') {
             acceptanceSettings.defaultAction = body.defaultAction
           }
@@ -3801,6 +3919,7 @@ export function apply(ctx, config = {}) {
             'utf8',
           )
           acceptance.setAuto(legacyGate && acceptanceSettings.autoAcceptance && !acceptanceSettings.supervision.enabled)
+          syncWorkflowSection()
           await supervisor.refresh()
         }
         return json(acceptanceSettings)

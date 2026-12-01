@@ -38,7 +38,7 @@ async function withIsolatedEnv(run) {
   }
 }
 
-function createHarness(workspace) {
+function createHarness(workspace, { systemPrompt = null } = {}) {
   const routes = new Map()
   const calls = { prompts: [], presets: [], approvals: [], inspections: 0 }
   const ctx = {
@@ -49,7 +49,8 @@ function createHarness(workspace) {
     on() {
       return () => {}
     },
-    get() {
+    get(name) {
+      if (name === 'systemPrompt') return systemPrompt
       return undefined
     },
     logger: { info() {}, warn() {} },
@@ -481,5 +482,118 @@ test('job list exposes project metadata for the Claude status card without the p
     assert.equal(job.title, 'Status Project')
     assert.equal('payload' in job, false, 'the full prompt payload stays out of the list response')
     await new Promise((resolve) => setTimeout(resolve, 100))
+  })
+})
+
+test('workflow injection registers a system prompt section and removes it when off', async () => {
+  await withIsolatedEnv(async (root) => {
+    const workspace = path.join(root, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    const sections = []
+    const systemPrompt = {
+      getSectionOrder: (name) => (name === 'DEPLOYMENT_PERSONA_PREFIX' ? 0 : 500),
+      section(entry) {
+        sections.push(entry)
+        return () => {
+          const index = sections.indexOf(entry)
+          if (index >= 0) sections.splice(index, 1)
+        }
+      },
+    }
+    const harness = createHarness(workspace, { systemPrompt })
+    apply(harness.ctx, {})
+    assert.equal(sections.length, 0, 'off by default')
+
+    const on = await harness.invoke('POST', '/settings', { workflowInject: true })
+    assert.equal(on.status, 200)
+    assert.equal(on.data.workflowInject, true)
+    assert.equal(sections.length, 1)
+    assert.match(sections[0].text, /skill\(name="superpowers"\)/)
+    assert.match(sections[0].text, /不覆盖 DSH/)
+    assert.ok(sections[0].order > 0, 'placed after the persona')
+
+    const off = await harness.invoke('POST', '/settings', { workflowInject: false })
+    assert.equal(off.data.workflowInject, false)
+    assert.equal(sections.length, 0, 'turning it off disposes the section')
+  })
+})
+
+test('a host without the systemPrompt service still accepts the setting', async () => {
+  await withIsolatedEnv(async (root) => {
+    const workspace = path.join(root, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    const harness = createHarness(workspace)
+    apply(harness.ctx, {})
+    const response = await harness.invoke('POST', '/settings', { workflowInject: true })
+    assert.equal(response.status, 200)
+    assert.equal(response.data.workflowInject, true)
+  })
+})
+
+test('workflow injection never breaks the plugin when the Host service throws', async () => {
+  await withIsolatedEnv(async (root) => {
+    const workspace = path.join(root, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    const systemPrompt = {
+      getSectionOrder: () => { throw new Error('host upgraded') },
+      section: () => { throw new Error('host upgraded') },
+    }
+    const harness = createHarness(workspace, { systemPrompt })
+    // apply() must not throw even though every call into the service fails.
+    apply(harness.ctx, {})
+    const response = await harness.invoke('POST', '/settings', { workflowInject: true })
+    assert.equal(response.status, 200)
+    assert.equal(response.data.workflowInject, true, 'the setting is still stored')
+    const state = (await harness.invoke('GET', '/detect')).data.workflowInject
+    assert.equal(state.wanted, true)
+    assert.equal(state.active, false, 'not active, because registration failed')
+    assert.match(state.error, /host upgraded/)
+  })
+})
+
+test('a section already owned by another instance is reported, not retried forever', async () => {
+  await withIsolatedEnv(async (root) => {
+    const workspace = path.join(root, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    let calls = 0
+    const systemPrompt = {
+      getSectionOrder: () => 0,
+      section() {
+        calls += 1
+        throw new Error('prompt section "claude-on-dsh:workflow-discipline" is already registered')
+      },
+    }
+    const harness = createHarness(workspace, { systemPrompt })
+    apply(harness.ctx, {})
+    await harness.invoke('POST', '/settings', { workflowInject: true })
+    const state = (await harness.invoke('GET', '/detect')).data.workflowInject
+    assert.equal(state.foreign, true)
+    assert.equal(state.active, false)
+    // A second save must not keep hammering a name it cannot own.
+    const before = calls
+    await harness.invoke('POST', '/settings', { workflowInject: true })
+    assert.equal(calls, before, 'no retry once the name is known to be taken')
+  })
+})
+
+test('the section is re-registered when the discipline prompt is edited', async () => {
+  await withIsolatedEnv(async (root) => {
+    const workspace = path.join(root, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    const sections = []
+    const systemPrompt = {
+      getSectionOrder: () => 0,
+      section(entry) {
+        sections.push(entry)
+        return () => { const i = sections.indexOf(entry); if (i >= 0) sections.splice(i, 1) }
+      },
+    }
+    const harness = createHarness(workspace, { systemPrompt })
+    apply(harness.ctx, {})
+    await harness.invoke('POST', '/settings', { workflowInject: true })
+    assert.equal(sections.length, 1)
+    await harness.invoke('POST', '/prompts', { id: 'workflowDiscipline', value: 'EDITED DISCIPLINE' })
+    assert.equal(sections.length, 1, 'the old section was replaced, not duplicated')
+    assert.equal(sections[0].text, 'EDITED DISCIPLINE')
   })
 })

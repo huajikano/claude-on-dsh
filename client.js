@@ -220,6 +220,15 @@ window.__ModuleLoader__.load({
         supervisorPhase_attention: '需要核对',
         supervisorPhase_excluded: '不参与监工',
         supervisorAdoptedToast: '已接管该会话，监工开始检查',
+        workflowInjectTitle: '工作流注入',
+        workflowInjectToggle: '让每个 DSH 会话都按开发纪律工作',
+        workflowInjectHint: '开启后，这段纪律作为系统提示词进入所有 DSH 会话——包括不是本插件派发的对话。它只补一件事：DSH 本来就要求动手前先调 skill，但没说选哪个；这段纪律把 superpowers 定为开发类请求的默认选择，问答类请求不加载。接管监工的会话还会按工具调用记录核验交付证据：改了源码却没跑测试的「已完成」不会被接受。关闭后从下一次提示词组装起移除。',
+        workflowInjectActive: '已注入当前会话提示词',
+        workflowInjectOff: '未启用',
+        workflowInjectFailed: '已启用但未生效',
+        workflowInjectNoService: '当前 Host 不支持注入',
+        workflowInjectForeign: '段落被其它实例占用',
+        workflowInjectUnknown: '状态未知',
         supervisorSleepMode: '睡眠托管（无人值守）',
         supervisorSleepModeHint: '开启后强制使用 CLI 监工，自动处理主会话的完成、续跑和中断；不会等待你的确认。仍受每日预算、无进展上限和续跑上限约束。',
         supervisorSleepBudgetRequired: '开启睡眠托管前，请先设置大于 0 的每日 Claude 预算。',
@@ -623,6 +632,15 @@ window.__ModuleLoader__.load({
         supervisorPhase_excluded: 'Not monitored',
         supervisorAdoptedToast: 'Conversation taken over; the supervisor is checking it',
         supervisorSleepMode: 'Sleep mode (unattended)',
+        workflowInjectTitle: 'Workflow injection',
+        workflowInjectToggle: 'Make every DSH conversation follow the development discipline',
+        workflowInjectHint: 'When on, this discipline enters the system prompt of every DSH conversation — including ones this plugin never dispatched. It fills one gap: DSH already tells the model to call a skill before acting but not which one, so this section makes superpowers the default for development requests and leaves Q&A out. Adopted sessions are also checked against the tool-call log: a "done" that edited source without running a check is not accepted. Turning it off removes it from the next prompt assembly.',
+        workflowInjectActive: 'Injected into the live prompt',
+        workflowInjectOff: 'Off',
+        workflowInjectFailed: 'Enabled but not applied',
+        workflowInjectNoService: 'This Host does not support injection',
+        workflowInjectForeign: 'Section owned by another instance',
+        workflowInjectUnknown: 'State unknown',
         supervisorSleepModeHint: 'Forces the CLI monitor to handle main-session completion, continuation, and interruption while you are away. Budget, no-progress, and round limits still apply.',
         supervisorSleepBudgetRequired: 'Set a daily Claude budget above 0 before enabling sleep mode.',
         supervisorSleepActive: 'Sleep mode active: CLI monitor is in charge',
@@ -1503,6 +1521,7 @@ window.__ModuleLoader__.load({
         autoPrompt: false,
         defaultAction: 'none',
         dailyBudgetUsd: 5,
+        workflowInject: false,
       })
       const [supervisionStatus, setSupervisionStatus] = useState({ items: [] })
       const [supervisionError, setSupervisionError] = useState('')
@@ -1604,7 +1623,7 @@ window.__ModuleLoader__.load({
         if (settingsBusy) return
         const patch = { supervision: {} }
         for (const [key, value] of Object.entries(settingsDraft)) {
-          if (['manualAcceptance', 'autoPrompt', 'defaultAction', 'dailyBudgetUsd'].includes(key)) {
+          if (['manualAcceptance', 'autoPrompt', 'defaultAction', 'dailyBudgetUsd', 'workflowInject'].includes(key)) {
             patch[key] = key === 'dailyBudgetUsd' ? Number(value) : value
           } else patch.supervision[key] = key.endsWith('Ms') ? Number(value) * 1000 : key.startsWith('max') ? Number(value) : value
         }
@@ -1754,6 +1773,7 @@ window.__ModuleLoader__.load({
                   typeof data.dailyBudgetUsd === 'number'
                     ? data.dailyBudgetUsd
                     : current.dailyBudgetUsd,
+                workflowInject: data.workflowInject === true,
               }))
             }
           })
@@ -2507,6 +2527,16 @@ window.__ModuleLoader__.load({
             desktopState === 'not-running' ? h(Button, { variant: 'ghost', onClick: openSupervisorDesktop }, tt('supervisorOpenApp')) : null))
       }
 
+      /** What the live injection is actually doing, not what the switch says. */
+      function workflowInjectState() {
+        const state = detect && detect.workflowInject
+        if (!state) return tt('workflowInjectUnknown')
+        if (!state.service) return tt('workflowInjectNoService')
+        if (state.foreign) return tt('workflowInjectForeign')
+        if (state.active) return tt('workflowInjectActive')
+        return state.wanted ? tt('workflowInjectFailed') : tt('workflowInjectOff')
+      }
+
       function renderSupervisionSettings() {
         const cfg = reviewSettings.supervision
         const toggle = (key, label, value) => h('label', { className: 'cc-switch' },
@@ -2536,6 +2566,20 @@ window.__ModuleLoader__.load({
                 input('maxNoProgress', tt('supervisorNoProgress'), 1, 20, 1, cfg.maxNoProgress),
                 input('maxRounds', tt('supervisorMaxRounds'), 1, 1000, 1, cfg.maxRounds),
                 input('dailyBudgetUsd', tt('dailyBudgetLabel'), 0, undefined, 'any', reviewSettings.dailyBudgetUsd))),
+            h('fieldset', { className: 'cc-monitorBand', disabled: settingsBusy },
+              h('legend', { className: 'cc-cardTitle' }, tt('workflowInjectTitle')),
+              toggle('workflowInject', tt('workflowInjectToggle'), reviewSettings.workflowInject),
+              h('p', { className: 'cc-hint' }, tt('workflowInjectHint')),
+              h('div', { className: 'cc-monitorSectionHead' },
+                h(Chip, {
+                  on: detect && detect.workflowInject && detect.workflowInject.active === true,
+                  warn: Boolean(detect && detect.workflowInject && detect.workflowInject.wanted && !detect.workflowInject.active),
+                  label: workflowInjectState(),
+                })),
+              detect && detect.workflowInject && detect.workflowInject.error
+                ? h('div', { className: 'cc-inlineWarn' }, detect.workflowInject.error)
+                : null,
+              h(PromptEditor, { ids: ['workflowDiscipline'], tt })),
             h('fieldset', { className: 'cc-monitorBand', disabled: settingsBusy },
               h('legend', { className: 'cc-cardTitle' }, tt('acceptanceOptional')),
               toggle('manualAcceptance', tt('manualAcceptanceToggle'), reviewSettings.manualAcceptance),
