@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { attachSupervision } from '../../lib/supervision.js'
-import { buildSupervisionPrompt, compactSupervisionSnapshot, migrateWorkflowSettings, ownMessage, supervisionMessage, supervisionSettings, turnSnapshot, validateSupervisionDecision, SUPERVISOR_MARKER, SUPERVISION_PROMPT_MAX_CHARS } from '../../lib/supervision-policy.js'
+import { buildSupervisionPrompt, compactSupervisionSnapshot, migrateWorkflowSettings, ownMessage, supervisionMessage, supervisionSettings, turnSnapshot, validateSupervisionDecision, workflowGates, SUPERVISOR_MARKER, SUPERVISION_PROMPT_MAX_CHARS } from '../../lib/supervision-policy.js'
 
 const decision = (kind = 'continue') => ({ decision: kind, reason: 'src/app.js 与目标比较', message: '继续补齐剩余目标', evidence: ['src/app.js:1-20'], goalSatisfied: kind === 'complete' })
 const events = (turn = 1, reason = 'completed', final = '尚未完成，需要继续') => [
@@ -105,6 +105,133 @@ test('an own continue message cannot replace the original goal', () => {
 test('missing evidence cannot produce the completed action', () => {
   assert.equal(validateSupervisionDecision({ ...decision('complete'), evidence: [] }).decision, 'wait')
   assert.throws(() => validateSupervisionDecision({ decision: 'pass' }))
+})
+test('workflow gates read tool calls, not the assistant claiming it', () => {
+  const calls = [
+    { type: 'tool/call', data: { name: 'skill', arguments: '{"name":"superpowers"}' } },
+    { type: 'tool/call', data: { name: 'todo_write', arguments: '{"todos":[]}' } },
+    { type: 'tool/call', data: { name: 'write', arguments: '{"file_path":"src/app.ts","content":"x"}' } },
+    { type: 'tool/call', data: { name: 'pwsh', arguments: '{"command":"npm test"}' } },
+  ]
+  // Only the statement that ran the check is kept, not the whole setup block.
+  assert.deepEqual(workflowGates(calls), { skill: 'superpowers', planned: true, verification: 'npm test', codeChanges: 1 })
+  // A read-only command is not verification, and a doc edit is not a code change.
+  assert.deepEqual(workflowGates([
+    { type: 'tool/call', data: { name: 'pwsh', arguments: '{"command":"Get-ChildItem"}' } },
+    { type: 'tool/call', data: { name: 'write', arguments: '{"file_path":"README.md","content":"x"}' } },
+  ]), { skill: '', planned: false, verification: '', codeChanges: 0 })
+})
+test('a completion that changed code without any verification is held', () => {
+  const gates = { skill: 'superpowers', planned: true, verification: '', codeChanges: 3 }
+  const held = validateSupervisionDecision({ ...decision('complete'), evidence: ['改了三个文件'] }, gates)
+  assert.equal(held.decision, 'wait')
+  assert.equal(held.goalSatisfied, false)
+  assert.match(held.reason, /没有测试\/构建\/lint 命令/)
+  // With verification in the log the same judgement stands.
+  assert.equal(validateSupervisionDecision({ ...decision('complete'), evidence: ['跑了 npm test'] },
+    { ...gates, verification: 'npm test' }).decision, 'complete')
+  // A docs-only turn is not gated, and plan mode is read-only by design.
+  assert.equal(validateSupervisionDecision({ ...decision('complete'), evidence: ['更新了文档'] },
+    { skill: '', planned: false, verification: '', codeChanges: 0 }).decision, 'complete')
+})
+test('a skill and plan written early in a long turn are still seen', () => {
+  // The gate used to run over the last 24 entries only, so a turn that loaded
+  // the skill and wrote the plan first reported `skill: ''` and `planned: false`
+  // — a false negative that held a correctly finished task.
+  const events = [{ type: 'user/message', seq: 1, data: { content: [{ type: 'text', text: '优化项目' }] } }]
+  let seq = 2
+  events.push({ type: 'tool/call', seq: seq++, data: { turn: 1, name: 'skill', arguments: '{"name":"superpowers"}' } })
+  events.push({ type: 'tool/call', seq: seq++, data: { turn: 1, name: 'todo_write', arguments: '{"todos":[]}' } })
+  for (let i = 0; i < 30; i += 1) events.push({ type: 'tool/call', seq: seq++, data: { turn: 1, name: 'pwsh', arguments: '{"command":"Get-ChildItem"}' } })
+  events.push({ type: 'tool/call', seq: seq++, data: { turn: 1, name: 'write', arguments: '{"file_path":"src/a.ts"}' } })
+  events.push({ type: 'tool/call', seq: seq++, data: { turn: 1, name: 'pwsh', arguments: '{"command":"npm test"}' } })
+  events.push({ type: 'turn/end', seq: seq++, data: { turn: 1, reason: { kind: 'completed' } } })
+
+  const snapshot = turnSnapshot('s1', { meta: { cwd: 'D:/x' }, events })
+  assert.deepEqual(snapshot.workflow, { skill: 'superpowers', planned: true, verification: 'npm test', codeChanges: 1 })
+  // The array handed to the judge stays bounded even though the scan does not.
+  assert.ok(snapshot.calls.length <= 24, 'calls stay bounded')
+  assert.match(buildSupervisionPrompt(snapshot, {}), /"skill": "superpowers"/)
+})
+test('verification from one turn does not vouch for the next', () => {
+  const events = [
+    { type: 'user/message', seq: 1, data: { content: [{ type: 'text', text: '优化' }] } },
+    { type: 'tool/call', seq: 2, data: { turn: 1, name: 'skill', arguments: '{"name":"superpowers"}' } },
+    { type: 'tool/call', seq: 3, data: { turn: 1, name: 'write', arguments: '{"file_path":"a.ts"}' } },
+    { type: 'tool/call', seq: 4, data: { turn: 1, name: 'pwsh', arguments: '{"command":"npm test"}' } },
+    { type: 'turn/end', seq: 5, data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'user/message', seq: 6, data: { content: [{ type: 'text', text: '再改一个' }] } },
+    { type: 'tool/call', seq: 7, data: { turn: 2, name: 'write', arguments: '{"file_path":"b.ts"}' } },
+    { type: 'turn/end', seq: 8, data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const snapshot = turnSnapshot('s1', { meta: { cwd: 'D:/x' }, events })
+  assert.equal(snapshot.workflow.verification, '', 'last turn ran no check')
+  assert.equal(snapshot.workflow.codeChanges, 1, 'only this turn counts')
+  assert.equal(snapshot.workflow.skill, 'superpowers', 'a loaded skill outlives the turn')
+})
+test('the word "npm test" in prose is not a verification command', () => {
+  const run = (command) => workflowGates([{ type: 'tool/call', data: { name: 'pwsh', arguments: JSON.stringify({ command }) } }]).verification
+  for (const command of ['npm test', 'cd repo && npm test', 'npm run build', 'pnpm -w test', 'node --test test/x.js', 'go test ./...']) {
+    assert.ok(run(command), `${command} should count`)
+  }
+  for (const command of ['# 稍后运行 npm test', 'Write-Output "npm test"', 'Write-Host "跑 npm test"',
+    '$x = "npm test"', 'git status', 'npm install', 'Get-ChildItem', 'echo "记得 npm test"']) {
+    assert.equal(run(command), '', `${command} should not count`)
+  }
+})
+test('the PowerShell call operator forms a real DSH session uses are recognised', () => {
+  // These are verbatim from session-334644c5. DSH runs Node through an absolute
+  // path held in a variable, so `& $node tools/test.mjs` is how a check is
+  // actually invoked — accepting only bare `npm test` missed every one of them.
+  const run = (command) => workflowGates([{ type: 'tool/call', data: { name: 'pwsh', arguments: JSON.stringify({ command }) } }]).verification
+  const nodeVar = '$node = "C:\\Users\\Administrator\\.dsh\\dsh-runtimes\\node\\bin\\node.exe"'
+  for (const command of [
+    `${nodeVar}\n& $node tools/test.mjs`,
+    `${nodeVar}\n& $node tools/check.mjs 2>&1 | Select-Object -First 6`,
+    `${nodeVar}\n& $node tools/test.mjs 2>&1 | Select-String -Pattern '^  ✗|failed'`,
+    `${nodeVar}\n& $node -e "execFileSync(process.execPath,['tools/test.mjs'],{stdio:'inherit'})"`,
+    'if ($LASTEXITCODE -ne 0) { & $node tools/test.mjs; & $node tools/check.mjs }',
+    '.\\./tools/check.ps1',
+  ]) {
+    assert.ok(run(command), `should count: ${command.replace(/\n/g, ' ⏎ ')}`)
+  }
+  for (const command of [
+    `${nodeVar}\n& $node tools/migrate.mjs`,
+    `${nodeVar}\n& $node tools/_probe-sparkle.mjs`,
+    'Remove-Item tools/_dbg.mjs -Force',
+    '$edge = "C:\\Program Files\\Edge\\msedge.exe"\n& $edge --headless --screenshot=review.png',
+  ]) {
+    assert.equal(run(command), '', `should not count: ${command.replace(/\n/g, ' ⏎ ')}`)
+  }
+})
+test('a large unplanned change is held even when tests were run', () => {
+  const complete = { ...decision('complete'), evidence: ['改完了'] }
+  assert.equal(validateSupervisionDecision(complete, { skill: 'superpowers', planned: false, verification: 'npm test', codeChanges: 9 }).decision, 'wait')
+  assert.equal(validateSupervisionDecision(complete, { skill: '', planned: false, verification: 'npm test', codeChanges: 9 }).decision, 'wait')
+  // A small fix is not held, and neither is a run that has no gates at all.
+  assert.equal(validateSupervisionDecision(complete, { skill: '', planned: false, verification: 'npm test', codeChanges: 1 }).decision, 'complete')
+  assert.equal(validateSupervisionDecision(complete, null).decision, 'complete')
+})
+test('an open turn is judged on its own calls, not the previous turn', () => {
+  // `end` is null while a turn is still running, and the gates used to fall
+  // back to the last *closed* turn. That read the previous turn's `npm test`
+  // as this turn's verification while ignoring this turn's edits — backwards
+  // in both directions.
+  const events = [
+    { type: 'user/message', seq: 1, data: { content: [{ type: 'text', text: '第一轮' }] } },
+    { type: 'tool/call', seq: 2, data: { turn: 1, name: 'pwsh', arguments: '{"command":"npm test"}' } },
+    { type: 'turn/end', seq: 3, data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'user/message', seq: 4, data: { content: [{ type: 'text', text: '第二轮' }] } },
+    { type: 'tool/call', seq: 5, data: { turn: 2, name: 'write', arguments: '{"file_path":"b.ts"}' } },
+  ]
+  const open = turnSnapshot('s1', { meta: { cwd: 'D:/x' }, events })
+  assert.equal(open.workflow.codeChanges, 1, 'this turn edit counts')
+  assert.equal(open.workflow.verification, '', 'last turn check does not count')
+
+  // Closing the turn must give the same answer.
+  const closed = turnSnapshot('s1', { meta: { cwd: 'D:/x' }, events: [...events, { type: 'turn/end', seq: 6, data: { turn: 2, reason: { kind: 'completed' } } }] })
+  assert.equal(closed.workflow.codeChanges, 1)
+  assert.equal(closed.workflow.verification, '')
 })
 test('prompt separates claimed completion from evidence-backed completion', () => {
   const prompt = buildSupervisionPrompt({ goal: '实现登录', finalText: '全部完成' })
@@ -466,4 +593,43 @@ test('adopting requires an id', async () => {
   await harness(async ({ monitor }) => {
     await assert.rejects(() => monitor.adopt(''))
   })
+})
+
+test('plan mode is read from the session log and toggles both ways', () => {
+  const base = [
+    { type: 'user/message', seq: 1, data: { content: '做一个主页' } },
+    { type: 'assistant/message', seq: 3, data: { content: '方案如下' } },
+    { type: 'turn/end', seq: 4, data: { turn: 1, reason: { kind: 'completed' } } },
+  ]
+  const on = turnSnapshot('s1', { meta: { cwd: 'D:/x' }, events: [base[0], { type: 'plan/mode', seq: 2, data: { active: true } }, base[1], base[2]] })
+  assert.equal(on.planMode, true)
+  const off = turnSnapshot('s1', { meta: { cwd: 'D:/x' }, events: [base[0], { type: 'plan/mode', seq: 2, data: { active: true } }, base[1], base[2], { type: 'plan/mode', seq: 5, data: { active: false } }] })
+  assert.equal(off.planMode, false, 'turning it off after the turn still counts')
+  assert.equal(turnSnapshot('s1', { meta: { cwd: 'D:/x' }, events: base }).planMode, false, 'absent means off')
+})
+
+test('the prompt tells the supervisor that plan mode is read-only on purpose', () => {
+  const prompt = buildSupervisionPrompt({ goal: '做一个主页', planMode: true }, {})
+  assert.match(prompt, /planMode=true/)
+  assert.match(prompt, /只读/)
+  assert.match(prompt, /"planMode": true/)
+})
+
+test('the discipline only adds which skill to prefer, not the whole method', async () => {
+  const { PROMPT_DEFINITIONS } = await import('../../lib/prompts.js')
+  const text = PROMPT_DEFINITIONS.find((entry) => entry.id === 'workflowDiscipline').defaultValue
+  // DSH already ships a reminder that says to call the `skill` tool before
+  // acting. Restating the methodology here would only compete with the skill
+  // text once it is loaded, so this section must stay a preference, not a copy.
+  assert.match(text, /skill\(name="superpowers"\)/)
+  assert.match(text, /superpowers 作为默认工作流/)
+  assert.match(text, /没有 superpowers 时/, 'a Host without the skill needs a fallback')
+  assert.match(text, /纯文档整理不加载/, 'non-development requests must stay out')
+  assert.ok(text.length < 700, `the section must stay short, got ${text.length} chars`)
+  // DSH's own plan-mode section is authoritative while planning. The
+  // discipline must defer to it instead of restating session rules.
+  assert.match(text, /不覆盖 DSH 的会话模式规则/)
+  // Planning-tool orders belong to superpowers (once loaded) and to DSH's plan
+  // mode. Duplicating them here is how the two used to contradict each other.
+  assert.doesNotMatch(text, /todo_write/)
 })
