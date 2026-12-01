@@ -20,7 +20,7 @@
    固定版本（推荐）：
 
    ```text
-   github:huajikano/claude-on-dsh#v2.6.1
+   github:huajikano/claude-on-dsh#v2.7.0
    ```
 
    等价写法：
@@ -34,19 +34,19 @@
 
 要求：Windows；本机已安装 Claude Code CLI（或安装后在插件配置里填 `claudeCliPath`）；DSH 安装插件需要 Full access 或批准。仓库公开，无需登录。插件是纯 JavaScript bundle，没有构建步骤。
 
-> 已实测：`pnpm add github:huajikano/claude-on-dsh` 可安装到 2.6.1。若安装停在 `spec-host`，检查本机 Git 能否访问 GitHub（代理/证书）。
+> 已实测：`pnpm add github:huajikano/claude-on-dsh` 可安装到 2.7.0。若安装停在 `spec-host`，检查本机 Git 能否访问 GitHub（代理/证书）。
 
 ## 更新已安装的版本（重要）
 
 DSH 插件管理器在 HMR profile 下**不允许用同名包覆盖已安装的 bundle**；直接再次 Add 会提示 `already-installed`，这不是插件版本号没改，而是管理器没有原地升级路径。
 
-更新到 2.6.1：
+更新到 2.7.0：
 
 1. 打开 DSH → **Plugins**；
 2. 找到 **Claude on DSH**，点 **Remove**（只点禁用不够，必须移除依赖）；
 3. 重新 **Add plugin**，填入：
    ```text
-   github:huajikano/claude-on-dsh#v2.6.1
+   github:huajikano/claude-on-dsh#v2.7.0
    ```
 4. 安装后启用，重启/刷新 DSH；
 5. 如果 profile 里的配置被清除，按下面「配置」一节重新填 `claudeCliPath` 等值。
@@ -62,7 +62,7 @@ DSH 插件管理器在 HMR profile 下**不允许用同名包覆盖已安装的 
 >
 > 这个错误发生在插件代码加载之前，插件本身无法通过运行时逻辑修复；若 Remove 后仍报告同名已安装，应先备份 profile，再让 DSH Desktop 清理残留的 bundle 登记后重启。
 >
-> 不要用不带 `#v2.6.1` 的 `github:huajikano/claude-on-dsh` 做更新；固定 tag 才能明确安装的版本。
+> 不要用不带 `#v2.7.0` 的 `github:huajikano/claude-on-dsh` 做更新；固定 tag 才能明确安装的版本。
 
 ## 主界面
 
@@ -101,6 +101,16 @@ DSH 插件管理器在 HMR profile 下**不允许用同名包覆盖已安装的 
 - **验收弹窗**：按所选方式编辑正式验收判定或验收任务书提示词；回合后意见及终端验收指令放在「验收设置 → 预算与高级设置 → 提示词」中。
 
 编辑器显示可用占位符及说明，例如 {{goal}} 会在调用时替换成用户目标。必需占位符不可删除；未知占位符、空内容或超长内容会提示错误。保存后用于后续生成，所有项目共用；已生成的首问、任务书和文档需要重新生成才会应用新指令。输出 JSON 格式、证据校验与文档审批条件仍由程序执行。
+
+## 工作流注入（默认关闭）
+
+DSH 已经在 `<available_skills>` 后面要求「动手前先调 `skill`」，但没说选哪个；模型于是按 description 各挑各的（真实会话里出现过 `frontend-design`、`dsh-doc`、`ui-ux-pro-max`）。打开「工作流注入」后，纪律作为系统提示词段落进入**所有** DSH 会话——包括不是本插件派发的对话——把 superpowers 定为开发类请求的默认工作流。
+
+纪律只有 302 字，刻意不写方法论：7 个阶段由 skill 正文提供，这里重复只会和它打架。它只负责指路，说明专用 skill 仍可追加、skills 列表里没有 superpowers 时怎么退化、问答类请求不加载。
+
+段落通过 Host 的 `systemPrompt.section()` 注册，随开关注册和销毁。Host 没有该服务、没有 `section()` 或实现抛错时降级为「不注入」并记录原因，不会让插件加载失败；面板据此显示五种实际状态。
+
+提示词只能要求，不能强制。所以监工另有一条不依赖模型配合的检查：它从工具调用记录推导 skill、计划、验证命令和改动文件数，改过源码却没有任何测试/构建/lint 命令的「已完成」会被降级为「本轮不干预」。只认调用记录，模型自称跑过测试不算数。
 
 自定义值保存在 DSH_HOME 下 claude-on-dsh/prompts.json，只保存覆盖值，重启后保留；「恢复默认」移除对应覆盖值。独立验收命令也读取这份配置。
 
