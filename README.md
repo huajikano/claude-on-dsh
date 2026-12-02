@@ -20,7 +20,7 @@
    固定版本（推荐）：
 
    ```text
-   github:huajikano/claude-on-dsh#v2.7.0
+   github:huajikano/claude-on-dsh#v2.7.1
    ```
 
    等价写法：
@@ -34,19 +34,19 @@
 
 要求：Windows；本机已安装 Claude Code CLI（或安装后在插件配置里填 `claudeCliPath`）；DSH 安装插件需要 Full access 或批准。仓库公开，无需登录。插件是纯 JavaScript bundle，没有构建步骤。
 
-> 已实测：`pnpm add github:huajikano/claude-on-dsh` 可安装到 2.7.0。若安装停在 `spec-host`，检查本机 Git 能否访问 GitHub（代理/证书）。
+> 已实测：`pnpm add github:huajikano/claude-on-dsh` 可安装到 2.7.1。若安装停在 `spec-host`，检查本机 Git 能否访问 GitHub（代理/证书）。
 
 ## 更新已安装的版本（重要）
 
 DSH 插件管理器在 HMR profile 下**不允许用同名包覆盖已安装的 bundle**；直接再次 Add 会提示 `already-installed`，这不是插件版本号没改，而是管理器没有原地升级路径。
 
-更新到 2.7.0：
+更新到 2.7.1：
 
 1. 打开 DSH → **Plugins**；
 2. 找到 **Claude on DSH**，点 **Remove**（只点禁用不够，必须移除依赖）；
 3. 重新 **Add plugin**，填入：
    ```text
-   github:huajikano/claude-on-dsh#v2.7.0
+   github:huajikano/claude-on-dsh#v2.7.1
    ```
 4. 安装后启用，重启/刷新 DSH；
 5. 如果 profile 里的配置被清除，按下面「配置」一节重新填 `claudeCliPath` 等值。
@@ -62,7 +62,7 @@ DSH 插件管理器在 HMR profile 下**不允许用同名包覆盖已安装的 
 >
 > 这个错误发生在插件代码加载之前，插件本身无法通过运行时逻辑修复；若 Remove 后仍报告同名已安装，应先备份 profile，再让 DSH Desktop 清理残留的 bundle 登记后重启。
 >
-> 不要用不带 `#v2.7.0` 的 `github:huajikano/claude-on-dsh` 做更新；固定 tag 才能明确安装的版本。
+> 不要用不带 `#v2.7.1` 的 `github:huajikano/claude-on-dsh` 做更新；固定 tag 才能明确安装的版本。
 
 ## 主界面
 
@@ -173,6 +173,7 @@ DSH 已经在 `<available_skills>` 后面要求「动手前先调 `skill`」，�
 
 - CLI / SDK：自动检查、自动续跑；有原生计划目标时优先恢复原生目标，避免重复启动。
 - **睡眠托管（无人值守）**：在「监工设置」打开后，强制使用本机 CLI，由监工接手主会话的完成、续跑和中断处理，不等待用户确认，也不依赖面板保持打开。开启前必须设置大于 0 的每日 Claude 预算；达到预算、连续无进展上限或续跑上限后自动暂停，避免无限消耗或循环。
+- **达标后继续监工（默认关闭）**：不勾选时，判定达标、发出一条「验收合格」后本会话监工结束。勾选后仍只发一条通知，但继续盯这个会话，只有手动暂停或停止才结束。AI 对监工通知的回应不会被再次判定，所以不会形成「通知 → 收到 → 再通知」的循环。
 - 主页仅保留带累计执行次数的监工入口。独立工作区有概览、可筛选记录和设置，恢复会话监工不会清除累计计数。
 - 桌面版：在「监工设置」配置本地 MCP 连接，Claude Desktop 重载后确认握手。在桌面对话中请 Claude 处理待审任务，可直接回传判断，也保留手动回填。**打开应用不等于已连接，连接后也不会自动发起桌面对话。**
 - 可在面板全局关闭，或逐个会话暂停/恢复。限流、连续无进展、检查失败和预算耗尽会退避或暂停，不会死循环。
