@@ -61,6 +61,10 @@
         workflowInject: false
         supervision:
           enabled: true
+          # Off: a met goal ends the row after one completion notice.
+          # On: the row keeps watching until paused by hand. The agent's reply
+          # to a supervisor notice is never judged, so this cannot loop.
+          keepMonitoring: false
           sleepMode: false
           engine: cli
           cooldownMs: 30000

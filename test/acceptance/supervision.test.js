@@ -615,6 +615,85 @@ test('the prompt tells the supervisor that plan mode is read-only on purpose', (
   assert.match(prompt, /"planMode": true/)
 })
 
+test('a turn that only answers a supervisor notice is marked as such', () => {
+  // Without keepMonitoring this never comes up: the row settles on complete.
+  // With it on, the agent acknowledging "验收合格" would otherwise be a turn the
+  // supervisor judges — reviewing its own notice, forever.
+  const user = (seq, text) => ({ type: 'user/message', seq, data: { content: [{ type: 'text', text }] } })
+  const assistant = (seq, text) => ({ type: 'assistant/message', seq, data: { turn: 1, message: { content: [{ type: 'text', text }] } } })
+  const end = (seq, turn) => ({ type: 'turn/end', seq, data: { turn, reason: { kind: 'completed' } } })
+  const snapshotOf = (events) => turnSnapshot('s', { meta: {}, events })
+
+  // A human turn is never supervisor-only.
+  assert.equal(snapshotOf([user(1, '帮我改代码'), assistant(2, '好的'), end(3, 1)]).supervisorOnlyTail, false)
+
+  // The supervisor's notice, then the agent acknowledging it.
+  assert.equal(snapshotOf([
+    user(1, '帮我改代码'), end(2, 1),
+    user(3, `${SUPERVISOR_MARKER} 验收合格\n\n依据：…\n\n无需回复这条监工通知，不要因此启动新任务。`),
+    assistant(4, '收到'), end(5, 2),
+  ]).supervisorOnlyTail, true)
+
+  // A human speaking after the notice makes it a real turn again.
+  assert.equal(snapshotOf([
+    user(1, '帮我改代码'), end(2, 1),
+    user(3, `${SUPERVISOR_MARKER} 继续`),
+    user(4, '再加个功能'), assistant(5, '好'), end(6, 2),
+  ]).supervisorOnlyTail, false)
+
+  // An ordinary second turn is not supervisor-only either.
+  assert.equal(snapshotOf([
+    user(1, '改代码'), end(2, 1),
+    user(3, '再改一处'), assistant(4, '好'), end(5, 2),
+  ]).supervisorOnlyTail, false)
+})
+test('keepMonitoring defaults off and sleep mode forces it on', () => {
+  assert.equal(supervisionSettings({}).keepMonitoring, false)
+  assert.equal(supervisionSettings({ keepMonitoring: true }).keepMonitoring, true)
+  // Sleep mode is unattended, so there is nobody to re-adopt by hand.
+  assert.equal(supervisionSettings({ sleepMode: true, keepMonitoring: false }).keepMonitoring, true)
+})
+test('keepMonitoring keeps the row watching after a completion notice', async () => {
+  await harness(async ({ monitor, records }) => {
+    records.current = [
+      ...events().filter((event) => event.type !== 'turn/end'),
+      { type: 'turn/end', seq: 7, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]
+    await monitor.check('s1')
+    const row = monitor.list().items.find((item) => item.sessionId === 's1')
+    assert.equal(records.sends.length, 1, 'the completion notice is still sent once')
+    assert.equal(row.phase, 'watching', 'the row stays supervised')
+    assert.match(row.note, /继续监工/)
+  }, { settings: { keepMonitoring: true }, review: () => ({ ...decision('complete'), evidence: ['证据'] }) })
+})
+test('without keepMonitoring a completion settles the row', async () => {
+  await harness(async ({ monitor, records }) => {
+    records.current = [
+      ...events().filter((event) => event.type !== 'turn/end'),
+      { type: 'turn/end', seq: 7, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]
+    await monitor.check('s1')
+    const row = monitor.list().items.find((item) => item.sessionId === 's1')
+    assert.equal(row.phase, 'complete')
+    assert.match(row.note, /停止本会话监工/)
+  }, { settings: { keepMonitoring: false }, review: () => ({ ...decision('complete'), evidence: ['证据'] }) })
+})
+test('the agent acknowledging a supervisor notice is not judged again', async () => {
+  await harness(async ({ monitor, records }) => {
+    const supervisor = `${SUPERVISOR_MARKER} 验收合格\n\n依据：…\n\n无需回复这条监工通知，不要因此启动新任务。`
+    records.current = [
+      { type: 'user/message', seq: 1, data: { content: [{ type: 'text', text: '帮我改代码' }] } },
+      { type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } } },
+      { type: 'user/message', seq: 3, data: { content: [{ type: 'text', text: supervisor }] } },
+      { type: 'assistant/message', seq: 4, data: { turn: 2, message: { content: [{ type: 'text', text: '收到' }] } } },
+      { type: 'turn/end', seq: 5, data: { turn: 2, reason: { kind: 'completed' } } },
+    ]
+    await monitor.check('s1')
+    assert.equal(records.reviews.length, 0, 'no review of the acknowledgement')
+    const row = monitor.list().items.find((item) => item.sessionId === 's1')
+    assert.match(row.note, /无需再次判断/)
+  }, { settings: { keepMonitoring: true } })
+})
 test('the discipline only adds which skill to prefer, not the whole method', async () => {
   const { PROMPT_DEFINITIONS } = await import('../../lib/prompts.js')
   const text = PROMPT_DEFINITIONS.find((entry) => entry.id === 'workflowDiscipline').defaultValue

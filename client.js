@@ -231,6 +231,9 @@ window.__ModuleLoader__.load({
         workflowInjectUnknown: '状态未知',
         supervisorSleepMode: '睡眠托管（无人值守）',
         supervisorSleepModeHint: '开启后强制使用 CLI 监工，自动处理主会话的完成、续跑和中断；不会等待你的确认。仍受每日预算、无进展上限和续跑上限约束。',
+        supervisorKeepMonitoring: '达标后继续监工',
+        supervisorKeepMonitoringHint: '不勾选：判定达标并发出一条「验收合格」后，本会话监工结束（当前行为）。勾选：发出「验收合格」后继续盯这个会话，只有你手动暂停或停止才结束；AI 对监工通知的回应不会被再次判定，不会形成循环。睡眠托管会强制开启此项。',
+        supervisorKeepMonitoringForced: '睡眠托管已强制开启此选项：无人值守时没有人能手动重新接管。',
         supervisorSleepBudgetRequired: '开启睡眠托管前，请先设置大于 0 的每日 Claude 预算。',
         supervisorSleepActive: '睡眠托管已接管：CLI 自动监工运行中',
         supervisorHint: "每轮结束或中断后核查目标和进度；判断继续、等待或达标。仅处理主会话，不依赖面板一直打开。",
@@ -642,6 +645,9 @@ window.__ModuleLoader__.load({
         workflowInjectForeign: 'Section owned by another instance',
         workflowInjectUnknown: 'State unknown',
         supervisorSleepModeHint: 'Forces the CLI monitor to handle main-session completion, continuation, and interruption while you are away. Budget, no-progress, and round limits still apply.',
+        supervisorKeepMonitoring: 'Keep monitoring after completion',
+        supervisorKeepMonitoringHint: 'Off: once the goal is met and the completion notice is sent, monitoring of this session ends (the previous behaviour). On: the session stays supervised after that notice until you pause or stop it; the agent\'s reply to a supervisor notice is never judged again, so it cannot loop. Sleep mode forces this on.',
+        supervisorKeepMonitoringForced: 'Sleep mode has forced this on: unattended, nobody is there to take the session over by hand.',
         supervisorSleepBudgetRequired: 'Set a daily Claude budget above 0 before enabling sleep mode.',
         supervisorSleepActive: 'Sleep mode active: CLI monitor is in charge',
         supervisorHint: "Check the original goal after each completed or interrupted turn; continue, wait, or finish. Monitoring runs in the host while the panel is closed.",
@@ -1517,7 +1523,7 @@ window.__ModuleLoader__.load({
       }, [form.projectDir, devDoc && devDoc.contentHash, devDoc && devDoc.status, devDocDraft])
       const [reviewSettings, setReviewSettings] = useState({
         manualAcceptance: false,
-        supervision: { enabled: true, sleepMode: false, engine: 'cli', cooldownMs: 30000, retryBaseMs: 60000, maxRetries: 3, maxNoProgress: 3, maxRounds: 50 },
+        supervision: { enabled: true, keepMonitoring: false, sleepMode: false, engine: 'cli', cooldownMs: 30000, retryBaseMs: 60000, maxRetries: 3, maxNoProgress: 3, maxRounds: 50 },
         autoPrompt: false,
         defaultAction: 'none',
         dailyBudgetUsd: 5,
@@ -2553,6 +2559,11 @@ window.__ModuleLoader__.load({
               toggle('sleepMode', tt('supervisorSleepMode'), cfg.sleepMode),
               cfg.sleepMode || settingsDraft.sleepMode === true
                 ? h('div', { className: 'cc-inlineWarn' }, tt('supervisorSleepModeHint'))
+                : null,
+              toggle('keepMonitoring', tt('supervisorKeepMonitoring'), cfg.keepMonitoring || cfg.sleepMode),
+              h('p', { className: 'cc-hint' }, tt('supervisorKeepMonitoringHint')),
+              cfg.sleepMode || settingsDraft.sleepMode === true
+                ? h('div', { className: 'cc-inlineWarn' }, tt('supervisorKeepMonitoringForced'))
                 : null,
               h('label', { className: 'cc-field cc-monitorEngine' }, h('span', { className: 'cc-label' }, tt('supervisorEngineLabel')),
                 h('select', { className: 'cc-select', value: settingsDraft.sleepMode === true || cfg.sleepMode ? 'cli' : (settingsDraft.engine ?? cfg.engine),
@@ -3895,7 +3906,7 @@ window.__ModuleLoader__.load({
             autoPrompt: selected.autoPrompt === true,
             defaultAction: selected.defaultAction || 'none',
             supervision: current.supervision?.sleepMode === true
-              ? { ...selected.supervision, sleepMode: true, enabled: true, engine: 'cli' }
+              ? { ...selected.supervision, sleepMode: true, enabled: true, keepMonitoring: true, engine: 'cli' }
               : (selected.supervision || current.supervision),
           }))
           setForm((current) => ({ ...current, taskMode: data.active || id }))
