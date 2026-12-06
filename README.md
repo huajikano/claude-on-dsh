@@ -20,7 +20,7 @@
    固定版本（推荐）：
 
    ```text
-   github:huajikano/claude-on-dsh#v2.7.1
+   github:huajikano/claude-on-dsh#v2.8.0
    ```
 
    等价写法：
@@ -34,19 +34,19 @@
 
 要求：Windows；本机已安装 Claude Code CLI（或安装后在插件配置里填 `claudeCliPath`）；DSH 安装插件需要 Full access 或批准。仓库公开，无需登录。插件是纯 JavaScript bundle，没有构建步骤。
 
-> 已实测：`pnpm add github:huajikano/claude-on-dsh` 可安装到 2.7.1。若安装停在 `spec-host`，检查本机 Git 能否访问 GitHub（代理/证书）。
+> 已实测：`pnpm add github:huajikano/claude-on-dsh` 可安装到 2.8.0。若安装停在 `spec-host`，检查本机 Git 能否访问 GitHub（代理/证书）。
 
 ## 更新已安装的版本（重要）
 
 DSH 插件管理器在 HMR profile 下**不允许用同名包覆盖已安装的 bundle**；直接再次 Add 会提示 `already-installed`，这不是插件版本号没改，而是管理器没有原地升级路径。
 
-更新到 2.7.1：
+更新到 2.8.0：
 
 1. 打开 DSH → **Plugins**；
 2. 找到 **Claude on DSH**，点 **Remove**（只点禁用不够，必须移除依赖）；
 3. 重新 **Add plugin**，填入：
    ```text
-   github:huajikano/claude-on-dsh#v2.7.1
+   github:huajikano/claude-on-dsh#v2.8.0
    ```
 4. 安装后启用，重启/刷新 DSH；
 5. 如果 profile 里的配置被清除，按下面「配置」一节重新填 `claudeCliPath` 等值。
@@ -62,16 +62,16 @@ DSH 插件管理器在 HMR profile 下**不允许用同名包覆盖已安装的 
 >
 > 这个错误发生在插件代码加载之前，插件本身无法通过运行时逻辑修复；若 Remove 后仍报告同名已安装，应先备份 profile，再让 DSH Desktop 清理残留的 bundle 登记后重启。
 >
-> 不要用不带 `#v2.7.1` 的 `github:huajikano/claude-on-dsh` 做更新；固定 tag 才能明确安装的版本。
+> 不要用不带 `#v2.8.0` 的 `github:huajikano/claude-on-dsh` 做更新；固定 tag 才能明确安装的版本。
 
 ## 主界面
 
 面板顶部提供四个工作入口：
 
-- **新建规划**：项目设定 → Claude 首问 → 定稿交接书 → 派发给 DSH。
+- **新建规划 / 一键全自动 Autopilot**：支持「先提问再执行」或「一键全自动 Autopilot」（由 Claude 自主做工程决策、拆分多阶段里程碑并直接派发）。
 - **继续会话**：搜索并选择一个已有 DSH 对话，进入首问流程；不要求该对话由本插件派发。
 - **开发文档**：在主工作区编辑/导入文档、Claude 预审、确认后交付；预审结果会明确标为 AI 意见，必须勾选「我已审阅预审结果」才能交给 DSH。
-- **Claude 全局监工**：工具栏显示累计执行数；点开查看概览和记录，或修改监工、可选验收及预算设置。
+- **Claude 全局监工 & 工作流**：工具栏显示累计执行数；点开查看监工概览、上下文健康与干净轮换状态、多阶段里程碑与零 Token 模块化工作流画布、Claude Desktop MCP 一键连接及全自动决策设置。
 
 运行中、失败或 Host 重启后中断的长任务会显示在顶部任务条，可查看或重试。
 
@@ -396,6 +396,16 @@ SDK 的解析顺序：配置里的 `sdkPath` → `$DSH_HOME/profiles/*/node_modu
 - 验收内核：`lib/acceptance/`；`npm test` 当前运行 10 个 node:test 用例，覆盖 DSH 消息格式兼容、原始任务语义、验收标准编号、分类验证、零测试、任务取消/重试与持久化恢复。
 - 已实测：Claude CLI 探测（2.1.295）、真实首问与定稿两次结构化调用、DSH 侧栏与主面板注册；使用指定样本会话 `session-192c299b-c3f0-4564-80f5-339e78f291d6` 的持久化日志验证了助手回复能进入最近对话上下文。
 - 未实测：浏览器内的面板视觉渲染与「点击派发」全链路（开发会话没有浏览器控制能力）；首次使用请刷新一次页面。
+
+## 全自动托管、会话轮换、多阶段工作流与 MCP 控制桥（v2.8.0+）
+
+- **P1 全自动决策与账本**：开启 `autonomousDecisions`（睡眠模式自动强制开启）后，Claude 对普通技术选型、实现细节与未验证的完成汇报会自主拍板并推进，只有真正不可逆的风险/缺失外部凭证才暂停交给人；所有自主决策按时间写入 `<projectDir>/.dsh/autopilot/decisions.md`。
+- **零 Token 寒暄过滤与精简监工**：问候、致谢等无代码改动的闲聊轮次自动跳过监工判定（0 Token、0 多余回复）；监工推送语收紧为 1–2 句。
+- **P2 上下文健康监测与干净会话轮换（`rotate`）**：从会话日志解析 token 占用率、压缩次数与请求上限；当上下文超过 `rotateContextPercent`、反复无进展或手动点击「换新会话接力」时，自动整理结构化交接单并在干净的新会话继续执行，支持 `maxRotations` 上限与自动归档旧会话。
+- **P3 多阶段里程碑与零 Token 模块化工作流**：支持把大目标拆成多阶段里程碑（`GET/POST /runs`），前一段达标后自动衔接下一阶段，中途可追加、跳过、暂停或恢复；面板「工作流」页完全按需只读解析（不额外消耗任何 Token），以纵向模块步骤卡展示多阶段任务与历史单会话的压缩分段历程。
+- **Claude Desktop 一键配置并连接 + DSH 全能控制 MCP 桥（`bin/dsh-control-mcp.mjs`）**：
+  - 点击面板「配置并连接 MCP」会同时写入 `claude-on-dsh-supervisor`（监工桥）和 `dsh-control`（15 个工具的全能 DSH 控制桥），并在 Claude Desktop 未运行时自动拉起，或通过「重启并连接」一键完成握手。
+  - 任何支持 stdio MCP 的客户端（如 Claude Desktop、Antigravity 等）接入 `bin/dsh-control-mcp.mjs` 后，均可经由本地 HMAC-SHA256 签名文件桥（`$DSH_HOME/claude-on-dsh/control-bridge/`，零监听端口）直接控制 DSH：状态查询、自动拉起、会话列表/只读检查/派发/追问/取消/归档、监工与轮换、多阶段编排及零 Token 工作流视图。
 
 ## 卸载
 
