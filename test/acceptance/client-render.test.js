@@ -540,3 +540,90 @@ test('desktop tasks use the pending request id, not the session id, for manual d
   tree = h.draw()
   assert.equal(monitorButton(tree, '提交桌面 Claude 判断').props.disabled, true)
 })
+
+test('workflow tab renders multi-stage runs and historical standalone chains on demand', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input)
+    if (url.pathname.endsWith('/workflow/projects')) {
+      return new Response(JSON.stringify({ projects: [{ projectDir: 'D:\\Demo', title: 'Demo', runCount: 1, sessionCount: 2, lastActiveAt: 100 }] }))
+    }
+    if (url.pathname.endsWith('/workflow')) {
+      return new Response(JSON.stringify({
+        projectDir: 'D:\\Demo',
+        summary: { runCount: 1, sessionCount: 2, totalTurns: 5, totalCompactions: 1, totalRotations: 1, decisionsCount: 1 },
+        runs: [{
+          id: 'run-1',
+          title: '多阶段示例',
+          goal: '完成全自动开发',
+          status: 'running',
+          milestones: [{
+            id: 'm1',
+            title: '阶段一：核心',
+            status: 'running',
+            sessions: [{
+              sessionId: 's-run-1',
+              title: '阶段一会话',
+              goal: '核心开发',
+              totalTurns: 3,
+              turns: [{ turn: 1, stopReason: 'completed', toolCalls: 4, changedFilesCount: 2, contextUsedPercent: 58, compacted: true }],
+              segments: [{
+                index: 1,
+                fromTurn: 1,
+                toTurn: 3,
+                turnCount: 3,
+                toolCalls: 4,
+                changedFilesCount: 2,
+                interruptedCount: 0,
+                peakContextPercent: 58,
+                lastSnippet: '核心开发推进完成',
+                compactionAfter: { turn: 1, shadowedTokenCount: 12000, summary: '已压缩早期探索' },
+              }],
+              compactions: [{ turn: 1, shadowedTokenCount: 12000, summary: '已压缩早期探索' }],
+              todos: [{ content: '跑测试', status: 'completed' }],
+              supervisionEvents: [{ id: 'e1', status: 'continued', decision: 'continue', reason: '继续补测' }],
+              contextHealth: { contextWindow: 100000, contextUsedPercent: 58, compactionCount: 1, pruneCount: 3, requestCount: 18 },
+            }],
+          }],
+        }],
+        standaloneChains: [{
+          id: 'legacy-1',
+          title: '早期历史会话',
+          sessions: [{
+            sessionId: 'legacy-1',
+            title: '早期历史会话',
+            goal: '旧工作流回放',
+            totalTurns: 2,
+            turns: [{ turn: 1, stopReason: 'completed', toolCalls: 2 }],
+            segments: [{ index: 1, fromTurn: 1, toTurn: 2, turnCount: 2, toolCalls: 2, changedFilesCount: 0, interruptedCount: 0, peakContextPercent: 0, lastSnippet: '旧工作流回放完成', compactionAfter: null }],
+            compactions: [],
+            todos: [],
+            supervisionEvents: [],
+            contextHealth: { contextWindow: 0, contextUsedPercent: 0, compactionCount: 0, pruneCount: 0, requestCount: 6 },
+          }],
+        }],
+        decisionsMarkdown: '# Autopilot 自主决策账本\n- 采用零依赖方案',
+      }))
+    }
+    return new Response(JSON.stringify({}))
+  })
+  const h = monitorHarness('supervision')
+  let tree = h.draw()
+  monitorButton(tree, '工作流').props.onClick()
+  tree = h.draw()
+  await monitorButton(tree, '刷新工作流').props.onClick()
+  tree = h.draw()
+  assert.ok(contains(tree, '多阶段示例'))
+  assert.ok(contains(tree, '阶段一：核心'))
+  assert.ok(contains(tree, '早期历史会话'))
+  assert.ok(contains(tree, '已压缩早期探索'))
+  // Vertical modular SVG links exist between step cards
+  assert.ok(findNodes(tree, (node) => node.type === 'svg' && node.props?.className === 'cc-wfLinkSvg').length >= 3)
+  // Click inline decisions card to expand ledger
+  monitorButton(tree, '自主决策账本').props.onClick()
+  tree = h.draw()
+  assert.ok(contains(tree, '采用零依赖方案'))
+  // Switch sidebar to historical chain and confirm story renders
+  monitorButton(tree, '早期历史会话').props.onClick()
+  tree = h.draw()
+  assert.ok(contains(tree, '旧工作流回放完成'))
+})

@@ -54,6 +54,10 @@ window.__ModuleLoader__.load({
         modeAsk: 'dontAsk · 不提问',
         modeEdits: 'acceptEdits · 允许改文件',
         startBrief: '让 Claude 提出首问',
+        startAutopilot: '全自动启动（跳过首问）',
+        startingAutopilot: 'Claude 正在自主规划并派发给 DSH…',
+        autopilotBlockedTitle: '检测到无法自主拍板的硬阻塞，未自动派发',
+        autopilotDecisionsTitle: '本次已自主拍板的默认决策（已写入 .dsh/autopilot/decisions.md）',
         inSessionLabel: '首问进会话',
         inSessionHint: '开：在一个 Claude 会话里问（能看见它思考，会留下会话）；关：一次性调用，弹窗里出结果。',
         starting: 'Claude 正在思考',
@@ -122,6 +126,7 @@ window.__ModuleLoader__.load({
         recordFirst: '首问',
         recordFirstSent: '首问发送',
         recordDispatch: '派发',
+        recordRotate: '接力',
         recordAcceptance: '验收',
         claudeSessions: '插件创建的 Claude 会话',
         claudeSessionsEmpty: '还没有记录到 Claude CLI 会话。',
@@ -219,6 +224,7 @@ window.__ModuleLoader__.load({
         supervisorPhase_paused: '已暂停',
         supervisorPhase_attention: '需要核对',
         supervisorPhase_excluded: '不参与监工',
+        supervisorPhase_rotated: '已接力至新会话',
         supervisorAdoptedToast: '已接管该会话，监工开始检查',
         workflowInjectTitle: '工作流注入',
         workflowInjectToggle: '让每个 DSH 会话都按开发纪律工作',
@@ -234,6 +240,76 @@ window.__ModuleLoader__.load({
         supervisorKeepMonitoring: '达标后继续监工',
         supervisorKeepMonitoringHint: '不勾选：判定达标并发出一条「验收合格」后，本会话监工结束（当前行为）。勾选：发出「验收合格」后继续盯这个会话，只有你手动暂停或停止才结束；AI 对监工通知的回应不会被再次判定，不会形成循环。睡眠托管会强制开启此项。',
         supervisorKeepMonitoringForced: '睡眠托管已强制开启此选项：无人值守时没有人能手动重新接管。',
+        supervisorAutonomyTitle: '分级自治与换会话接力',
+        supervisorAutonomous: '开启分级自治决策（减少人工打断）',
+        supervisorAutonomousHint: '常规工程/实现/测试取舍由 Claude 直接拍板并写入 .dsh/autopilot/decisions.md；缺少测试证据的「已完成」会自动打回补测而非静默停机。仅在遇到凭据、付费或不可逆风险时暂停询问。睡眠托管会自动开启。',
+        supervisorPreferences: '默认工程偏好（自主决策时遵循）',
+        supervisorPreferencesPlaceholder: '例如：保持向后兼容、不引入重依赖、修改后必须跑通现有测试、UI 沿用现有样式',
+        supervisorAutoRotate: '开启主动换会话接力（防压缩退化与请求上限）',
+        supervisorAutoRotateHint: '当会话上下文占用过高、已触发上下文压缩、逼近请求上限或连续停滞时，自动生成 Checkpoint 交接书并新开干净 DSH 会话无缝接力，避免在膨胀旧会话里硬撑。睡眠托管会自动开启。',
+        supervisorRotateContextPercent: '上下文接力阈值（%）',
+        supervisorRotateCompactions: '压缩次数接力阈值',
+        supervisorRotateMaxRequests: '单会话请求数接力阈值',
+        supervisorRotateNoProgress: '连续无进展接力阈值',
+        supervisorMaxRotations: '最大自动接力次数',
+        supervisorArchiveRotated: '接力后自动归档旧会话',
+        supervisorRotated: '已接力',
+        supervisorRotateNow: '换会话接力',
+        supervisorOpenRotated: '打开接力新会话',
+        supervisorDecisionsMade: '自主决策',
+        workflowTab: '工作流',
+        workflowRefresh: '刷新工作流',
+        workflowProjectLabel: '选择项目',
+        workflowNoProjects: '暂未检测到项目工作流记录。',
+        workflowLoading: '正在只读解析会话日志（0 Token）…',
+        workflowZeroTokenHint: '按需本地只读解析磁盘会话日志与监工记录，不消耗任何模型 Token，不打开时零开销。',
+        workflowRunsTitle: '多阶段全自动队列（Autopilot Runs）',
+        workflowRunsEmpty: '该项目暂无多阶段队列；在「新建规划」点「全自动启动」即可自动拆阶段执行。',
+        workflowHistoryTitle: '历史与独立会话时间线',
+        workflowHistoryEmpty: '该项目下暂无其他独立会话。',
+        workflowDecisionsTitle: '自主决策账本（.dsh/autopilot/decisions.md）',
+        workflowStatRuns: '多阶段队列',
+        workflowStatSessions: '会话数',
+        workflowStatTurns: '总轮次',
+        workflowStatCompactions: '压缩次数',
+        workflowStatRotations: '接力次数',
+        workflowStatDecisions: '自主决策',
+        workflowRunRunning: '运行中',
+        workflowRunPaused: '已暂停',
+        workflowRunCompleted: '已完成',
+        workflowRunBlocked: '已阻塞',
+        workflowMsPending: '待执行',
+        workflowMsRunning: '执行中',
+        workflowMsCompleted: '已完成',
+        workflowMsSkipped: '已跳过',
+        workflowMsFailed: '失败',
+        workflowPauseRun: '暂停队列',
+        workflowResumeRun: '恢复队列',
+        workflowSkipMs: '跳过此阶段',
+        workflowAppendToggle: '追加新阶段',
+        workflowAppendTitle: '新阶段标题',
+        workflowAppendObjective: '新阶段目标与要求',
+        workflowAppendSubmit: '追加到队列',
+        workflowTurnsSummary: '轮次时间线',
+        workflowCompactionsSummary: '上下文压缩摘要',
+        workflowTodosSummary: '任务清单',
+        workflowSupEventsSummary: '监工判定轨迹',
+        workflowCompactedBadge: '已压缩',
+        workflowInterruptedBadge: '中断',
+        workflowFilterAll: '全部流水线',
+        workflowFilterRuns: '多阶段队列',
+        workflowFilterHistory: '历史会话链',
+        workflowFilterCompacted: '仅看含压缩',
+        workflowEdgeNext: '进入阶段',
+        workflowEdgeRelay: '⚡ 接力',
+        workflowEdgeFork: '⑂ 分支',
+        workflowNodeGoal: '目标入口',
+        workflowNodeStage: '阶段模块',
+        workflowNodeSession: '执行会话',
+        workflowInspectorTitle: '模块检查器',
+        workflowInspectorEmpty: '点击画布上的任意模块，查看轮次流、压缩快照、监工判定与自主决策。',
+        workflowTabOverview: '概览',
+        workflowTabDecisions: '决策账本',
         supervisorSleepBudgetRequired: '开启睡眠托管前，请先设置大于 0 的每日 Claude 预算。',
         supervisorSleepActive: '睡眠托管已接管：CLI 自动监工运行中',
         supervisorHint: "每轮结束或中断后核查目标和进度；判断继续、等待或达标。仅处理主会话，不依赖面板一直打开。",
@@ -264,8 +340,11 @@ window.__ModuleLoader__.load({
         supervisorBridgeBackup: '配置备份',
         supervisorBridgePath: '桌面配置位置',
         supervisorRefreshDesktop: '检测连接',
-        supervisorConfigure: '配置 MCP 连接',
-        supervisorConfigureConfirm: '允许 Claude Desktop 通过 MCP 读取待审任务与项目上下文，并提交监工判断？不会自动重启应用。',
+        supervisorConfigure: '配置并连接 MCP',
+        supervisorConfigureConfirm: '写入 Claude Desktop 的 MCP 配置（含监工桥与 DSH 全能控制桥）；如果 Claude Desktop 尚未打开，将自动启动以立即连接。继续？',
+        supervisorReconnect: '重启并连接 Claude Desktop',
+        supervisorReconnectStopped: '启动并连接 Claude Desktop',
+        supervisorReconnectConfirm: 'Claude Desktop 正在运行，需要重启它才能加载新的 MCP 连接。现在重启 Claude Desktop 吗？',
         supervisorOpenApp: '打开 Claude Desktop',
         supervisorManualReply: '手动提交判断',
         supervisorTask: '桌面待审任务',
@@ -315,6 +394,7 @@ window.__ModuleLoader__.load({
         supervisorPhaseComplete: "已达标 · 停止监工",
         supervisorPhasePaused: "已暂停",
         supervisorPhaseAttention: "需要核对",
+        supervisorPhaseRotated: "已接力 · 停止监工",
         manualAcceptanceToggle: "显示手动验收入口（默认关闭）",
         acceptanceOptional: "可选验收 · 默认关闭",
         reviewSettings: '可选验收',
@@ -468,6 +548,10 @@ window.__ModuleLoader__.load({
         modeAsk: 'dontAsk · never prompt',
         modeEdits: 'acceptEdits · allow edits',
         startBrief: 'Ask Claude for the opening question',
+        startAutopilot: 'Autopilot (skip first question)',
+        startingAutopilot: 'Claude is planning autonomously and dispatching to DSH…',
+        autopilotBlockedTitle: 'Hard blockers detected; auto-dispatch was held',
+        autopilotDecisionsTitle: 'Autonomous decisions recorded (.dsh/autopilot/decisions.md)',
         inSessionLabel: 'Ask inside a session',
         inSessionHint: 'On: ask in a Claude session (you watch it think; a session is left behind). Off: one-shot call, the answer opens in the dialog.',
         starting: 'Claude is thinking',
@@ -536,6 +620,7 @@ window.__ModuleLoader__.load({
         recordFirst: 'First question',
         recordFirstSent: 'First question sent',
         recordDispatch: 'Dispatch',
+        recordRotate: 'Relay',
         recordAcceptance: 'Acceptance',
         claudeSessions: 'Claude CLI sessions created by this plugin',
         claudeSessionsEmpty: 'No Claude CLI sessions recorded yet.',
@@ -633,6 +718,7 @@ window.__ModuleLoader__.load({
         supervisorPhase_paused: 'Paused',
         supervisorPhase_attention: 'Needs inspection',
         supervisorPhase_excluded: 'Not monitored',
+        supervisorPhase_rotated: 'Rotated to fresh session',
         supervisorAdoptedToast: 'Conversation taken over; the supervisor is checking it',
         supervisorSleepMode: 'Sleep mode (unattended)',
         workflowInjectTitle: 'Workflow injection',
@@ -648,6 +734,76 @@ window.__ModuleLoader__.load({
         supervisorKeepMonitoring: 'Keep monitoring after completion',
         supervisorKeepMonitoringHint: 'Off: once the goal is met and the completion notice is sent, monitoring of this session ends (the previous behaviour). On: the session stays supervised after that notice until you pause or stop it; the agent\'s reply to a supervisor notice is never judged again, so it cannot loop. Sleep mode forces this on.',
         supervisorKeepMonitoringForced: 'Sleep mode has forced this on: unattended, nobody is there to take the session over by hand.',
+        supervisorAutonomyTitle: 'Tiered autonomy & session rotation',
+        supervisorAutonomous: 'Autonomous routine decisions (fewer stops)',
+        supervisorAutonomousHint: 'Lets Claude decide routine engineering trade-offs and log them to .dsh/autopilot/decisions.md, and auto-returns unverified completions for testing instead of stalling in wait. Still stops for secrets, billing, or irreversible risks. Forced on in sleep mode.',
+        supervisorPreferences: 'Default engineering preferences',
+        supervisorPreferencesPlaceholder: 'e.g. Preserve backwards compatibility, avoid heavy dependencies, keep all tests green',
+        supervisorAutoRotate: 'Proactive session rotation (context & request guard)',
+        supervisorAutoRotateHint: 'Automatically creates a clean DSH session with a compact checkpoint handoff when context fills up, compaction triggers, requests approach the cap, or progress stalls. Forced on in sleep mode.',
+        supervisorRotateContextPercent: 'Context rotation threshold (%)',
+        supervisorRotateCompactions: 'Compactions before rotation',
+        supervisorRotateMaxRequests: 'Requests before rotation',
+        supervisorRotateNoProgress: 'No-progress turns before rotation',
+        supervisorMaxRotations: 'Max automatic rotations',
+        supervisorArchiveRotated: 'Archive old session after rotation',
+        supervisorRotated: 'Rotated',
+        supervisorRotateNow: 'Rotate session',
+        supervisorOpenRotated: 'Open rotated session',
+        supervisorDecisionsMade: 'Autonomous decisions',
+        workflowTab: 'Workflow',
+        workflowRefresh: 'Refresh workflow',
+        workflowProjectLabel: 'Project',
+        workflowNoProjects: 'No project workflow history found yet.',
+        workflowLoading: 'Reading local session logs (0 tokens)…',
+        workflowZeroTokenHint: 'Lazy read-only local log analysis: 0 LLM tokens, zero background overhead when closed.',
+        workflowRunsTitle: 'Multi-stage Autopilot Runs',
+        workflowRunsEmpty: 'No multi-stage runs in this project yet. Use Autopilot on New Project to split and execute stages automatically.',
+        workflowHistoryTitle: 'Historical & standalone session timelines',
+        workflowHistoryEmpty: 'No standalone sessions recorded for this project.',
+        workflowDecisionsTitle: 'Autonomous decision ledger (.dsh/autopilot/decisions.md)',
+        workflowStatRuns: 'Stage runs',
+        workflowStatSessions: 'Sessions',
+        workflowStatTurns: 'Turns',
+        workflowStatCompactions: 'Compactions',
+        workflowStatRotations: 'Rotations',
+        workflowStatDecisions: 'Decisions',
+        workflowRunRunning: 'Running',
+        workflowRunPaused: 'Paused',
+        workflowRunCompleted: 'Completed',
+        workflowRunBlocked: 'Blocked',
+        workflowMsPending: 'Pending',
+        workflowMsRunning: 'Running',
+        workflowMsCompleted: 'Completed',
+        workflowMsSkipped: 'Skipped',
+        workflowMsFailed: 'Failed',
+        workflowPauseRun: 'Pause run',
+        workflowResumeRun: 'Resume run',
+        workflowSkipMs: 'Skip stage',
+        workflowAppendToggle: 'Append new stage',
+        workflowAppendTitle: 'Stage title',
+        workflowAppendObjective: 'Stage objective',
+        workflowAppendSubmit: 'Append stage',
+        workflowTurnsSummary: 'Turn timeline',
+        workflowCompactionsSummary: 'Compaction summaries',
+        workflowTodosSummary: 'Todos',
+        workflowSupEventsSummary: 'Supervisor decisions',
+        workflowCompactedBadge: 'Compacted',
+        workflowInterruptedBadge: 'Interrupted',
+        workflowFilterAll: 'All pipelines',
+        workflowFilterRuns: 'Stage runs',
+        workflowFilterHistory: 'Historical chains',
+        workflowFilterCompacted: 'Compacted only',
+        workflowEdgeNext: 'Next stage',
+        workflowEdgeRelay: '⚡ Relay',
+        workflowEdgeFork: '⑂ Fork',
+        workflowNodeGoal: 'Goal entry',
+        workflowNodeStage: 'Stage module',
+        workflowNodeSession: 'Session node',
+        workflowInspectorTitle: 'Module inspector',
+        workflowInspectorEmpty: 'Click any module on the canvas to inspect turn flow, compaction snapshots, supervisor verdicts, and decisions.',
+        workflowTabOverview: 'Overview',
+        workflowTabDecisions: 'Decisions',
         supervisorSleepBudgetRequired: 'Set a daily Claude budget above 0 before enabling sleep mode.',
         supervisorSleepActive: 'Sleep mode active: CLI monitor is in charge',
         supervisorHint: "Check the original goal after each completed or interrupted turn; continue, wait, or finish. Monitoring runs in the host while the panel is closed.",
@@ -678,8 +834,11 @@ window.__ModuleLoader__.load({
         supervisorBridgeBackup: 'Configuration backup',
         supervisorBridgePath: 'Desktop configuration path',
         supervisorRefreshDesktop: 'Check connection',
-        supervisorConfigure: 'Configure MCP connection',
-        supervisorConfigureConfirm: 'Allow Claude Desktop to read pending reviews and their project context and submit decisions via MCP? The app will not restart automatically.',
+        supervisorConfigure: 'Configure & connect MCP',
+        supervisorConfigureConfirm: 'Write Claude Desktop MCP config (supervisor + DSH control bridges) and launch Claude Desktop if it is not running yet?',
+        supervisorReconnect: 'Restart & connect Claude Desktop',
+        supervisorReconnectStopped: 'Launch & connect Claude Desktop',
+        supervisorReconnectConfirm: 'Claude Desktop is running and must restart to load the new MCP config. Restart Claude Desktop now?',
         supervisorOpenApp: 'Open Claude Desktop',
         supervisorManualReply: 'Submit a decision manually',
         supervisorTask: 'Pending Desktop task',
@@ -729,6 +888,7 @@ window.__ModuleLoader__.load({
         supervisorPhaseComplete: "Goal met · monitor stopped",
         supervisorPhasePaused: "Paused",
         supervisorPhaseAttention: "Needs inspection",
+        supervisorPhaseRotated: "Rotated · handed off",
         manualAcceptanceToggle: "Show manual acceptance actions (off by default)",
         acceptanceOptional: "Optional acceptance · off by default",
         reviewSettings: 'Optional acceptance',
@@ -1523,7 +1683,13 @@ window.__ModuleLoader__.load({
       }, [form.projectDir, devDoc && devDoc.contentHash, devDoc && devDoc.status, devDocDraft])
       const [reviewSettings, setReviewSettings] = useState({
         manualAcceptance: false,
-        supervision: { enabled: true, keepMonitoring: false, sleepMode: false, engine: 'cli', cooldownMs: 30000, retryBaseMs: 60000, maxRetries: 3, maxNoProgress: 3, maxRounds: 50 },
+        supervision: {
+          enabled: true, keepMonitoring: false, sleepMode: false,
+          autonomousDecisions: false, decisionPreferences: '',
+          autoRotate: false, rotateContextPercent: 65, rotateAfterCompactions: 1,
+          rotateMaxRequests: 70, rotateAfterNoProgress: 2, maxRotations: 8, archiveRotatedSession: false,
+          engine: 'cli', cooldownMs: 30000, retryBaseMs: 60000, maxRetries: 3, maxNoProgress: 3, maxRounds: 50,
+        },
         autoPrompt: false,
         defaultAction: 'none',
         dailyBudgetUsd: 5,
@@ -1552,6 +1718,65 @@ window.__ModuleLoader__.load({
       const historyRequest = useRef(0)
       const desktopStatusRequest = useRef(0)
       const supervisionRequest = useRef(0)
+      const [workflowProjects, setWorkflowProjects] = useState([])
+      const [workflowProjectDir, setWorkflowProjectDir] = useState('')
+      const [workflowData, setWorkflowData] = useState(null)
+      const [workflowBusy, setWorkflowBusy] = useState(false)
+      const [workflowError, setWorkflowError] = useState('')
+      const [appendDrafts, setAppendDrafts] = useState({})
+      const [workflowFilter, setWorkflowFilter] = useState('all')
+      const [workflowSelected, setWorkflowSelected] = useState(null)
+      const [workflowInspectorTab, setWorkflowInspectorTab] = useState('')
+      const workflowRequest = useRef(0)
+      async function loadWorkflow(preferredDir = '') {
+        const version = ++workflowRequest.current
+        setWorkflowBusy(true)
+        setWorkflowError('')
+        try {
+          const projRes = await request('/workflow/projects')
+          const list = Array.isArray(projRes?.projects) ? projRes.projects : []
+          if (version !== workflowRequest.current) return
+          setWorkflowProjects(list)
+          const chosen = preferredDir || workflowProjectDir || form.projectDir || list[0]?.projectDir || ''
+          const match = list.find((p) => p.projectDir.toLowerCase() === String(chosen).toLowerCase())
+          const targetDir = match ? match.projectDir : (list[0]?.projectDir || chosen)
+          if (targetDir !== workflowProjectDir) setWorkflowProjectDir(targetDir)
+          if (!targetDir) {
+            setWorkflowData(null)
+            return
+          }
+          const detail = await request(`/workflow?projectDir=${encodeURIComponent(targetDir)}`, { timeoutMs: 45_000 })
+          if (version === workflowRequest.current) setWorkflowData(detail)
+        } catch (error) {
+          if (version === workflowRequest.current) setWorkflowError(error.message)
+        } finally {
+          if (version === workflowRequest.current) setWorkflowBusy(false)
+        }
+      }
+      async function runAction(runId, action, extra = {}) {
+        try {
+          await request('/runs', { method: 'POST', body: JSON.stringify({ runId, action, ...extra }) })
+          await Promise.all([loadWorkflow(workflowProjectDir), refreshSupervision()])
+        } catch (error) { fail(error.message, error.hint, error.details) }
+      }
+      async function submitAppendMilestone(runId, event) {
+        event.preventDefault()
+        const draft = appendDrafts[runId] || {}
+        const objective = String(draft.objective || '').trim()
+        if (!objective) return
+        try {
+          await request('/runs', {
+            method: 'POST',
+            body: JSON.stringify({ runId, action: 'append', title: String(draft.title || '').trim(), objective }),
+          })
+          setAppendDrafts((cur) => ({ ...cur, [runId]: { title: '', objective: '' } }))
+          await Promise.all([loadWorkflow(workflowProjectDir), refreshSupervision()])
+        } catch (error) { fail(error.message, error.hint, error.details) }
+      }
+      useEffect(() => {
+        if (activeWorkspace !== 'supervision' || supervisionView !== 'workflow') return
+        loadWorkflow(workflowProjectDir)
+      }, [activeWorkspace, supervisionView])
       async function refreshSupervision() {
         const version = ++supervisionRequest.current
         try {
@@ -1591,7 +1816,20 @@ window.__ModuleLoader__.load({
         setDesktopBusy(true)
         ++desktopStatusRequest.current
         try {
-          const result = await request('/supervision/desktop/status', { method: 'POST', body: JSON.stringify({ action: 'configure', configPath: desktopStatus.configPath }) })
+          const result = await request('/supervision/desktop/status', { method: 'POST', body: JSON.stringify({ action: 'configure', configPath: desktopStatus.configPath, launch: true }) })
+          setDesktopStatus(result)
+          if (result.backupPath) setDesktopBackup(result.backupPath)
+          await refreshDesktopStatus(true)
+        } catch (error) { setDesktopStatusError(error.message) }
+        finally { setDesktopBusy(false) }
+      }
+      async function reconnectDesktopBridge() {
+        if (!desktopStatus?.bridgeReady || desktopBusy) return
+        if (desktopStatus.applicationRunning && !window.confirm(tt('supervisorReconnectConfirm'))) return
+        setDesktopBusy(true)
+        ++desktopStatusRequest.current
+        try {
+          const result = await request('/supervision/desktop/status', { method: 'POST', body: JSON.stringify({ action: 'reconnect', configPath: desktopStatus.configPath }) })
           setDesktopStatus(result)
           if (result.backupPath) setDesktopBackup(result.backupPath)
           await refreshDesktopStatus(true)
@@ -1631,7 +1869,9 @@ window.__ModuleLoader__.load({
         for (const [key, value] of Object.entries(settingsDraft)) {
           if (['manualAcceptance', 'autoPrompt', 'defaultAction', 'dailyBudgetUsd', 'workflowInject'].includes(key)) {
             patch[key] = key === 'dailyBudgetUsd' ? Number(value) : value
-          } else patch.supervision[key] = key.endsWith('Ms') ? Number(value) * 1000 : key.startsWith('max') ? Number(value) : value
+          } else patch.supervision[key] = key.endsWith('Ms')
+            ? Number(value) * 1000
+            : (key.startsWith('max') || key.startsWith('rotate')) ? Number(value) : value
         }
         if (patch.supervision.sleepMode === true && !(Number(patch.dailyBudgetUsd ?? reviewSettings.dailyBudgetUsd) > 0)) {
           fail(tt('supervisorSleepBudgetRequired'))
@@ -1688,7 +1928,7 @@ window.__ModuleLoader__.load({
           // 规划/审查任务模式会按设计关掉全局监工，此时单个会话的「恢复监工」会被
           // 全局开关挡住。用户主动点恢复就是要监工，所以先切到「执行」再恢复，
           // 而不是留一个点了没反应的死按钮。
-          if (action === 'resume' && supervisionStatus.enabled !== true) {
+          if ((action === 'resume' || action === 'rotate') && supervisionStatus.enabled !== true) {
             await request('/task-modes', { method: 'POST', body: JSON.stringify({ id: 'execute' }) })
             setToast(tt('supervisorGlobalEnabled'))
           }
@@ -1717,7 +1957,7 @@ window.__ModuleLoader__.load({
         if (phase === 'watching' && supervisionStatus.enabled === false) return tt('supervisorPhaseOff')
         const key = { watching: 'supervisorPhaseWatching', reviewing: 'supervisorPhaseReviewing', retrying: 'supervisorPhaseRetrying',
           'awaiting-desktop': 'supervisorPhaseDesktop', sending: 'supervisorPhaseSending', complete: 'supervisorPhaseComplete',
-          paused: 'supervisorPhasePaused', attention: 'supervisorPhaseAttention' }[phase]
+          paused: 'supervisorPhasePaused', attention: 'supervisorPhaseAttention', rotated: 'supervisorPhaseRotated' }[phase]
         return key ? tt(key) : phase
       }
 
@@ -2007,6 +2247,29 @@ window.__ModuleLoader__.load({
           setRefined(job.result)
           setPromptText(job.result.handoffPrompt || withHeader(title, job.result.dshPrompt || ''))
           setPhase('refined')
+        } else if (job.kind === 'autopilot') {
+          const title = job.result.projectTitle || form.projectName || ''
+          setRefined(job.result)
+          setPromptText(job.result.handoffPrompt || withHeader(title, job.result.dshPrompt || ''))
+          if (job.result.blocked || !job.result.dispatched) {
+            setPhase('refined')
+          } else {
+            const dispatched = job.result.dispatched
+            setDispatch({
+              state: 'sent',
+              sessionId: dispatched.sessionId,
+              workspaceId: dispatched.workspaceId,
+              title: dispatched.title || title,
+              permission: dispatched.permission,
+              permissionWarning: dispatched.permissionWarning,
+              decisionsMade: job.result.decisionsMade || [],
+            })
+            setPhase('dispatched')
+            refreshHistory()
+            refreshSupervision()
+          }
+          refreshClaudeSessionList()
+          refreshUsage()
         } else if (job.kind === 'first-question') {
           setFirstQuestion((current) => current
             ? { ...current, busy: false, error: '', generated: job.result, answer: '', draft: String(job.result.draft || '').replaceAll('{{answer}}', '（待填写）'), draftTemplate: String(job.result.draft || ''), draftEdited: false }
@@ -2147,6 +2410,39 @@ window.__ModuleLoader__.load({
         setStartingBrief(true)
         try {
           const started = await startBackgroundJob(inSession ? 'brief-session' : 'brief', {
+            projectDir: form.projectDir,
+            projectName: form.projectName,
+            goal: form.goal,
+            permissionMode: form.permissionMode,
+            agentPreset: form.agentPreset || undefined,
+          })
+          setBrief(null)
+          setRefined(null)
+          setPromptText('')
+          setAnswer('')
+          setPhase('brief')
+        } catch (error) {
+          fail(error.message, error.hint, error.details)
+        } finally {
+          setStartingBrief(false)
+        }
+      }
+
+      async function startAutopilot() {
+        if (startingBrief) return
+        if (form.projectDir.trim().length === 0) {
+          fail(tt('requiredDir'))
+          return
+        }
+        if (form.goal.trim().length < 4) {
+          fail(tt('requiredGoal'))
+          return
+        }
+        setNotice(null)
+        setDispatch({ state: 'idle' })
+        setStartingBrief(true)
+        try {
+          await startBackgroundJob('autopilot', {
             projectDir: form.projectDir,
             projectName: form.projectName,
             goal: form.goal,
@@ -2340,6 +2636,7 @@ window.__ModuleLoader__.load({
         if (kind === 'first-question') return tt('recordFirst')
         if (kind === 'first-question-sent') return tt('recordFirstSent')
         if (kind === 'dispatch') return tt('recordDispatch')
+        if (kind === 'rotate') return tt('recordRotate')
         if (kind === 'acceptance') return tt('recordAcceptance')
         if (kind === 'devdoc') return tt('devDoc')
         return kind
@@ -2530,7 +2827,10 @@ window.__ModuleLoader__.load({
             !desktopStatus?.mcpConfigured ? h(Button, { variant: 'primary', busy: desktopBusy,
               disabled: desktopBusy || !desktopStatus?.bridgeReady || Boolean(desktopStatus?.configError),
               onClick: configureDesktopBridge }, tt('supervisorConfigure')) : null,
-            desktopState === 'not-running' ? h(Button, { variant: 'ghost', onClick: openSupervisorDesktop }, tt('supervisorOpenApp')) : null))
+            desktopStatus?.mcpConfigured && !desktopConnected ? h(Button, { variant: 'primary', busy: desktopBusy,
+              disabled: desktopBusy || !desktopStatus?.bridgeReady || Boolean(desktopStatus?.configError),
+              onClick: reconnectDesktopBridge }, tt(desktopState === 'not-running' ? 'supervisorReconnectStopped' : 'supervisorReconnect')) : null,
+            desktopState === 'not-running' && !desktopStatus?.mcpConfigured ? h(Button, { variant: 'ghost', onClick: openSupervisorDesktop }, tt('supervisorOpenApp')) : null))
       }
 
       /** What the live injection is actually doing, not what the switch says. */
@@ -2578,6 +2878,29 @@ window.__ModuleLoader__.load({
                 input('maxRounds', tt('supervisorMaxRounds'), 1, 1000, 1, cfg.maxRounds),
                 input('dailyBudgetUsd', tt('dailyBudgetLabel'), 0, undefined, 'any', reviewSettings.dailyBudgetUsd))),
             h('fieldset', { className: 'cc-monitorBand', disabled: settingsBusy },
+              h('legend', { className: 'cc-cardTitle' }, tt('supervisorAutonomyTitle')),
+              toggle('autonomousDecisions', tt('supervisorAutonomous'), cfg.autonomousDecisions || cfg.sleepMode || settingsDraft.sleepMode === true),
+              h('p', { className: 'cc-hint' }, tt('supervisorAutonomousHint')),
+              h('label', { className: 'cc-field' },
+                h('span', { className: 'cc-label' }, tt('supervisorPreferences')),
+                h('textarea', {
+                  className: 'cc-textarea',
+                  rows: 3,
+                  maxLength: 2000,
+                  placeholder: tt('supervisorPreferencesPlaceholder'),
+                  value: settingsDraft.decisionPreferences ?? (cfg.decisionPreferences || ''),
+                  onChange: (event) => editMonitorSetting('decisionPreferences', event.target.value),
+                })),
+              toggle('autoRotate', tt('supervisorAutoRotate'), cfg.autoRotate || cfg.sleepMode || settingsDraft.sleepMode === true),
+              h('p', { className: 'cc-hint' }, tt('supervisorAutoRotateHint')),
+              h('div', { className: 'cc-monitorBoundGrid' },
+                input('rotateContextPercent', tt('supervisorRotateContextPercent'), 30, 95, 1, cfg.rotateContextPercent ?? 65),
+                input('rotateAfterCompactions', tt('supervisorRotateCompactions'), 1, 10, 1, cfg.rotateAfterCompactions ?? 1),
+                input('rotateMaxRequests', tt('supervisorRotateMaxRequests'), 10, 500, 1, cfg.rotateMaxRequests ?? 70),
+                input('rotateAfterNoProgress', tt('supervisorRotateNoProgress'), 1, 10, 1, cfg.rotateAfterNoProgress ?? 2),
+                input('maxRotations', tt('supervisorMaxRotations'), 1, 50, 1, cfg.maxRotations ?? 8)),
+              toggle('archiveRotatedSession', tt('supervisorArchiveRotated'), cfg.archiveRotatedSession === true)),
+            h('fieldset', { className: 'cc-monitorBand', disabled: settingsBusy },
               h('legend', { className: 'cc-cardTitle' }, tt('workflowInjectTitle')),
               toggle('workflowInject', tt('workflowInjectToggle'), reviewSettings.workflowInject),
               h('p', { className: 'cc-hint' }, tt('workflowInjectHint')),
@@ -2608,7 +2931,7 @@ window.__ModuleLoader__.load({
       function renderSupervisionHistory() {
         const outcomes = {
           preparing: 'supervisorPreparing', running: 'supervisorPhaseReviewing',
-          'awaiting-desktop': 'supervisorPending', continued: 'supervisorContinued', complete: 'supervisorCompleted',
+          'awaiting-desktop': 'supervisorPending', continued: 'supervisorContinued', rotated: 'supervisorRotated', complete: 'supervisorCompleted',
           wait: 'supervisorWaited', failed: 'supervisorFailed', uncertain: 'supervisorUncertain', paused: 'supervisorPhasePaused',
           cancelled: 'supervisorCancelled', interrupted: 'supervisorInterrupted', stale: 'supervisorStale', control: 'supervisorControlRecord',
         }
@@ -2635,9 +2958,10 @@ window.__ModuleLoader__.load({
               h('div', { className: 'cc-monitorHistoryObjective', title: item.sessionId }, item.objective || item.sessionId),
               item.reason ? h('div', { className: 'cc-monitorReason' }, item.reason) : null,
               item.note || item.error ? h('div', { className: item.error ? 'cc-inlineWarn' : 'cc-hint' }, item.error || item.note) : null,
-              item.evidence?.length || item.message ? h('details', { className: 'cc-monitorEvidence' },
+              item.evidence?.length || item.message || item.decisionsMade?.length ? h('details', { className: 'cc-monitorEvidence' },
                 h('summary', null, tt('supervisorEvidence'), item.evidence?.length ? ` (${item.evidence.length})` : ''),
                 item.message ? h('div', { className: 'cc-monitorHistoryMessage' }, item.message) : null,
+                item.decisionsMade?.length ? h('ul', null, item.decisionsMade.map((d, index) => h('li', { key: `d-${index}` }, `${tt('supervisorDecisionsMade')} · ${d.topic}：${d.choice}${d.rationale ? `（${d.rationale}）` : ''}`))) : null,
                 item.evidence?.length ? h('ul', null, item.evidence.map((text, index) => h('li', { key: index }, text))) : null) : null)))
             : h('div', { className: 'cc-monitorBand cc-hint' }, supervisionHistoryBusy ? tt('supervisorHistoryLoading') : tt('supervisorHistoryEmpty')),
           h('div', { className: 'cc-monitorSectionHead' },
@@ -2667,7 +2991,7 @@ window.__ModuleLoader__.load({
       function renderSupervisionOverview() {
         const rows = supervisionStatus.items || []
         const tallies = [['executions', 'supervisorExecuted'], ['decisions', 'supervisorDecisions'], ['continued', 'supervisorContinued'],
-          ['completed', 'supervisorCompleted'], ['failed', 'supervisorFailed'], ['pendingDesktop', 'supervisorPending']]
+          ['rotated', 'supervisorRotated'], ['completed', 'supervisorCompleted'], ['failed', 'supervisorFailed'], ['pendingDesktop', 'supervisorPending']]
         return h('section', { className: 'cc-supervisionOverview' },
           h('div', { className: 'cc-monitorSectionHead' },
             h(Chip, { on: supervisionStatus.enabled === true, label: supervisionStatus.sleepMode ? tt('supervisorSleepActive') : supervisionStatus.enabled === undefined ? tt('supervisorUnavailable')
@@ -2684,21 +3008,33 @@ window.__ModuleLoader__.load({
           supervisionStatus.enabled === false ? h('div', { className: 'cc-inlineWarn' }, tt('supervisorGlobalOffHint')) : null,
           rows.length ? h('div', { className: 'cc-sessionMonitorList' }, rows.map((row) => {
             const resume = ['paused', 'attention', 'complete'].includes(row.phase)
+            const health = row.contextHealth
+            const healthParts = []
+            if (health && health.contextWindow > 0 && health.contextUsedPercent > 0) healthParts.push(`上下文 ${health.contextUsedPercent}%`)
+            if (health && health.compactionCount > 0) healthParts.push(`压缩 ${health.compactionCount} 次`)
+            if (health && health.requestCount > 0) healthParts.push(`请求 ${health.requestCount} 次`)
+            if (row.rotationCount > 0) healthParts.push(`接力第 ${row.rotationCount} 次`)
             return h('article', { className: 'cc-sessionMonitor', key: row.sessionId },
               h('div', { className: 'cc-monitorSectionHead' },
                 h('span', { className: 'cc-monitorSessionName', title: row.workspace || row.sessionId }, row.objective || row.sessionId),
                 h('span', { className: 'cc-badge' }, supervisorPhase(row.phase))),
-              h('div', { className: 'cc-monitorSessionCounts' }, [[tt('supervisorExecuted'), row.stats?.executions],
-                [tt('supervisorContinued'), row.stats?.continued], [tt('supervisorFailed'), row.stats?.failed]]
-                .map(([label, count]) => `${label} ${count || 0}`).join(' · ')),
+              h('div', { className: 'cc-monitorSessionCounts' }, [
+                ...[[tt('supervisorExecuted'), row.stats?.executions],
+                  [tt('supervisorContinued'), row.stats?.continued], [tt('supervisorFailed'), row.stats?.failed]]
+                  .map(([label, count]) => `${label} ${count || 0}`),
+                ...healthParts,
+              ].join(' · ')),
               row.disconnected ? h('div', { className: 'cc-inlineWarn' }, tt('supervisorSessionDisconnected'))
                 : row.note || row.error ? h('div', { className: row.error ? 'cc-inlineWarn' : 'cc-hint' }, row.error || row.note) : null,
               h('div', { className: 'cc-monitorSessionActions' },
                 h(Button, { variant: 'link', onClick: () => openSessionNow(row.sessionId) }, tt('supervisorOpen')),
+                row.rotatedTo ? h(Button, { variant: 'link', onClick: () => openSessionNow(row.rotatedTo) }, tt('supervisorOpenRotated')) : null,
                 h(Button, { variant: 'link', onClick: () => viewMonitorHistory(row.sessionId) }, tt('supervisorHistoryButton')),
-                h(Button, { variant: 'link', disabled: row.phase === 'sending',
+                row.phase !== 'rotated' ? h(Button, { variant: 'link', disabled: row.phase === 'sending',
                   title: supervisionStatus.enabled === false ? tt('supervisorGlobalOffHint') : '',
-                  onClick: () => supervisorAction(row, resume ? 'resume' : 'pause') }, tt(resume ? 'supervisorResume' : 'supervisorPause'))),
+                  onClick: () => supervisorAction(row, resume ? 'resume' : 'pause') }, tt(resume ? 'supervisorResume' : 'supervisorPause')) : null,
+                row.phase !== 'rotated' && row.phase !== 'sending' ? h(Button, { variant: 'link',
+                  onClick: () => supervisorAction(row, 'rotate') }, tt('supervisorRotateNow')) : null),
               row.phase === 'awaiting-desktop' && row.pending ? renderPendingReview(row) : null)
           })) : h('div', { className: 'cc-monitorBand cc-hint' }, tt('supervisorEmpty')))
       }
@@ -2749,16 +3085,519 @@ window.__ModuleLoader__.load({
               adoptBusy ? tt('supervisorAdoptLoading') : tt('supervisorAdoptEmpty')))
       }
 
+      function wfIcon(kind) {
+        const svgProps = { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' }
+        if (kind === 'goal') {
+          return h('svg', svgProps,
+            h('circle', { cx: 12, cy: 12, r: 9 }),
+            h('circle', { cx: 12, cy: 12, r: 4.5 }),
+            h('circle', { cx: 12, cy: 12, r: 1.5, fill: 'currentColor' }))
+        }
+        if (kind === 'stage') {
+          return h('svg', svgProps,
+            h('polygon', { points: '12 3 21 8 12 13 3 8 12 3' }),
+            h('polyline', { points: '3 13 12 18 21 13' }),
+            h('polyline', { points: '3 18 12 23 21 18' }))
+        }
+        if (kind === 'memory') {
+          return h('svg', svgProps,
+            h('polyline', { points: '23 4 23 10 17 10' }),
+            h('polyline', { points: '1 20 1 14 7 14' }),
+            h('path', { d: 'M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15' }))
+        }
+        if (kind === 'guard') {
+          return h('svg', svgProps,
+            h('path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }),
+            h('polyline', { points: '9 12 11 14 15 10' }))
+        }
+        return h('svg', svgProps,
+          h('polygon', { points: '13 2 3 14 12 14 11 22 21 10 12 10 13 2' }))
+      }
+
+      function wfLink(label = '', tone = '') {
+        return h('div', { className: `cc-wfLink${tone ? ` ${tone}` : ''}`, 'aria-hidden': 'true' },
+          h('svg', { className: 'cc-wfLinkSvg', viewBox: '0 0 16 26', fill: 'none' },
+            h('path', { d: 'M8 1 V21', stroke: 'currentColor', strokeWidth: '1.6', strokeDasharray: tone === 'relay' ? '3 3' : undefined }),
+            h('path', { d: 'M4.5 18 L8 22.5 L11.5 18', stroke: 'currentColor', strokeWidth: '1.6', strokeLinecap: 'round', strokeLinejoin: 'round' })),
+          label ? h('span', { className: 'cc-wfLinkBadge' }, label) : null)
+      }
+
+      function memoryLabel(pct) {
+        if (!pct) return ''
+        if (pct >= 70) return `记忆偏满 ${pct}% · 建议换新窗口`
+        if (pct >= 50) return `记忆适中 ${pct}%`
+        return `记忆很充裕 ${pct}%`
+      }
+
+      function wfStepCard({ id, icon, kicker, title, desc, badge, badgeTone = '', tags = [], meterPct = 0, body = null, openId, onToggle }) {
+        const isOpen = openId === id
+        const fillTone = meterPct >= 70 ? 'hot' : meterPct >= 50 ? 'warn' : ''
+        return h('article', { className: `cc-wfStep${isOpen ? ' open' : ''}`, key: id },
+          h('button', {
+            type: 'button',
+            className: 'cc-wfStepBtn',
+            'aria-expanded': isOpen,
+            onClick: () => onToggle(isOpen ? '' : id),
+          },
+          h('span', { className: `cc-wfIcon ${icon}`, 'aria-hidden': 'true' }, wfIcon(icon)),
+          h('div', { className: 'cc-wfStepMain' },
+            h('div', { className: 'cc-wfStepTop' },
+              h('span', { className: 'cc-wfStepKicker' }, kicker),
+              badge ? h('span', { className: `cc-wfTag${badgeTone ? ` ${badgeTone}` : ''}` }, badge) : null),
+            h('div', { className: 'cc-wfStepTitle' }, title),
+            desc ? h('div', { className: 'cc-wfStepDesc' }, desc) : null,
+            meterPct > 0 ? h('div', { className: 'cc-wfMeter', title: memoryLabel(meterPct) },
+              h('span', { className: `cc-wfMeterFill${fillTone ? ` ${fillTone}` : ''}`, style: { width: `${Math.min(100, meterPct)}%` } })) : null,
+            tags.length > 0 ? h('div', { className: 'cc-wfStepTags' },
+              tags.map((tag, idx) => h('span', { key: idx, className: `cc-wfTag${tag.tone ? ` ${tag.tone}` : ''}` }, tag.text))) : null)),
+          isOpen && body ? h('div', { className: 'cc-wfStepBody' }, body) : null)
+      }
+
+      function renderSupervisionWorkflow() {
+        const runStatusLabel = (status) => tt({
+          running: 'workflowRunRunning', paused: 'workflowRunPaused', completed: 'workflowRunCompleted', blocked: 'workflowRunBlocked',
+        }[status] || 'workflowRunRunning')
+        const msStatusLabel = (status) => tt({
+          pending: 'workflowMsPending', running: 'workflowMsRunning', completed: 'workflowMsCompleted', skipped: 'workflowMsSkipped', failed: 'workflowMsFailed',
+        }[status] || 'workflowMsPending')
+        const sum = workflowData?.summary
+        const tallies = [
+          ['runCount', 'workflowStatRuns'], ['sessionCount', 'workflowStatSessions'],
+          ['totalTurns', 'workflowStatTurns'], ['totalCompactions', 'workflowStatCompactions'],
+          ['totalRotations', 'workflowStatRotations'], ['decisionsCount', 'workflowStatDecisions'],
+        ]
+        const rawRuns = Array.isArray(workflowData?.runs) ? workflowData.runs : []
+        const rawChains = Array.isArray(workflowData?.standaloneChains) ? workflowData.standaloneChains : []
+        const hasCompInRun = (run) => (run.milestones || []).some((m) => (m.sessions || []).some((s) => (s.contextHealth?.compactionCount || 0) > 0))
+        const hasCompInChain = (chain) => (chain.sessions || []).some((s) => (s.contextHealth?.compactionCount || 0) > 0)
+        const visibleRuns = workflowFilter === 'history' ? [] : workflowFilter === 'compacted' ? rawRuns.filter(hasCompInRun) : rawRuns
+        const visibleChains = workflowFilter === 'runs' ? [] : workflowFilter === 'compacted' ? rawChains.filter(hasCompInChain) : rawChains
+
+        // Build unified list of selectable pipelines (Activepieces-style left list -> focused vertical flow canvas)
+        const pipelines = [
+          ...visibleRuns.map((run) => ({
+            key: `run:${run.id}`,
+            kind: 'run',
+            title: run.title,
+            dot: run.status === 'completed' ? 'completed' : run.status === 'paused' ? 'warn' : 'running',
+            sub: `${(run.milestones || []).length} 个阶段 · ${runStatusLabel(run.status)}`,
+            run,
+          })),
+          ...visibleChains.map((chain) => {
+            const totalTurns = (chain.sessions || []).reduce((s, n) => s + (n.totalTurns || 0), 0)
+            const comps = (chain.sessions || []).reduce((s, n) => s + (n.contextHealth?.compactionCount || 0), 0)
+            const last = (chain.sessions || []).at(-1)
+            const dot = last?.supervisionPhase === 'complete'
+              ? 'completed'
+              : last?.supervisionPhase === 'attention'
+                ? 'err'
+                : comps > 0 ? 'warn' : ''
+            return {
+              key: `chain:${chain.id}`,
+              kind: 'chain',
+              title: chain.title,
+              dot,
+              sub: `${totalTurns} 轮对话${comps > 0 ? ` · 整理 ${comps} 次记忆` : ''}${(chain.sessions || []).length > 1 ? ` · ${chain.sessions.length} 段接力` : ''}`,
+              chain,
+            }
+          }),
+        ]
+
+        const activePipeline = pipelines.find((p) => p.key === workflowSelected) || pipelines[0] || null
+        const openStep = workflowInspectorTab
+        const toggleStep = (id) => setWorkflowInspectorTab(id)
+
+        const renderSessionStorySteps = (sess, prefix, showGoalCard = false) => {
+          const steps = []
+          const health = sess.contextHealth || {}
+          const pct = Math.min(100, Math.max(0, Number(health.contextUsedPercent || 0)))
+          const turns = Array.isArray(sess.turns) ? sess.turns : []
+          const segments = Array.isArray(sess.segments) && sess.segments.length
+            ? sess.segments
+            : (turns.length ? [{
+                index: 1,
+                fromTurn: turns[0].turn,
+                toTurn: turns.at(-1).turn,
+                turnCount: sess.totalTurns || turns.length,
+                toolCalls: turns.reduce((s, t) => s + (t.toolCalls || 0), 0),
+                changedFilesCount: turns.reduce((s, t) => s + (t.changedFilesCount || 0), 0),
+                interruptedCount: turns.filter((t) => t.interrupted).length,
+                peakContextPercent: pct,
+                lastSnippet: turns.at(-1).assistantSnippet || '',
+                compactionAfter: null,
+              }] : [])
+
+          if (showGoalCard) {
+            steps.push(wfStepCard({
+              id: `${prefix}-goal`,
+              icon: 'goal',
+              kicker: '第 1 步 · 你的需求起点',
+              title: sess.title || sess.sessionId,
+              desc: sess.goal || '已开启对话执行',
+              badge: sess.supervisionPhase ? supervisorPhase(sess.supervisionPhase) : '历史对话',
+              badgeTone: sess.supervisionPhase === 'complete' ? 'ok' : sess.supervisionPhase === 'attention' ? 'err' : 'accent',
+              tags: [
+                { text: `共 ${sess.totalTurns || 0} 轮对话` },
+                ...(pct > 0 ? [{ text: memoryLabel(pct), tone: pct >= 70 ? 'err' : pct >= 50 ? 'warn' : 'ok' }] : []),
+              ],
+              meterPct: pct,
+              openId: openStep,
+              onToggle: toggleStep,
+              body: h('div', { className: 'cc-actions' },
+                h(Button, { variant: 'primary', onClick: () => openSessionNow(sess.sessionId) }, tt('supervisorOpen')),
+                sess.supervisionPhase && sess.supervisionPhase !== 'rotated' && sess.supervisionPhase !== 'sending'
+                  ? h(Button, { variant: 'ghost', onClick: () => supervisorAction({ sessionId: sess.sessionId }, 'rotate') }, tt('supervisorRotateNow'))
+                  : null),
+            }))
+          }
+
+          if (segments.length === 0) {
+            if (!showGoalCard) {
+              steps.push(wfStepCard({
+                id: `${prefix}-empty`,
+                icon: 'work',
+                kicker: '对话执行窗口',
+                title: sess.title || sess.sessionId,
+                desc: sess.goal || '等待执行或暂无轮次记录',
+                badge: sess.supervisionPhase ? supervisorPhase(sess.supervisionPhase) : '进行中',
+                badgeTone: 'accent',
+                openId: openStep,
+                onToggle: toggleStep,
+                body: h('div', { className: 'cc-actions' },
+                  h(Button, { variant: 'primary', onClick: () => openSessionNow(sess.sessionId) }, tt('supervisorOpen'))),
+              }))
+            }
+          } else {
+            segments.forEach((seg, sIdx) => {
+              if (steps.length > 0) steps.push(h(React.Fragment, { key: `${prefix}-l-seg-${sIdx}` }, wfLink()))
+              const segTurns = turns.filter((t) => t.turn >= seg.fromTurn && t.turn <= seg.toTurn)
+              const segPct = seg.peakContextPercent || (sIdx === segments.length - 1 ? pct : 0)
+              steps.push(wfStepCard({
+                id: `${prefix}-seg-${sIdx}`,
+                icon: 'work',
+                kicker: segments.length > 1 ? `AI 执行 · 第 ${seg.index} 段（第 ${seg.fromTurn}–${seg.toTurn} 轮）` : `AI 对话执行（共 ${seg.turnCount} 轮）`,
+                title: seg.lastSnippet || `完成了 ${seg.turnCount} 轮推进`,
+                desc: [
+                  seg.changedFilesCount ? `改动了 ${seg.changedFilesCount} 个文件` : '',
+                  seg.toolCalls ? `执行了 ${seg.toolCalls} 次读写/命令操作` : '',
+                  seg.interruptedCount ? `中途遇到 ${seg.interruptedCount} 次中断` : '',
+                ].filter(Boolean).join(' · ') || '已完成对话回复',
+                badge: seg.interruptedCount ? '曾中断' : '已执行',
+                badgeTone: seg.interruptedCount ? 'warn' : 'ok',
+                meterPct: segPct,
+                tags: [
+                  ...(segPct > 0 ? [{ text: memoryLabel(segPct), tone: segPct >= 70 ? 'err' : segPct >= 50 ? 'warn' : '' }] : []),
+                  ...(sIdx === segments.length - 1 && health.requestCount > 0 ? [{ text: `累计 ${health.requestCount} 次模型请求` }] : []),
+                ],
+                openId: openStep,
+                onToggle: toggleStep,
+                body: h(React.Fragment, null,
+                  h('div', { className: 'cc-actions' },
+                    h(Button, { variant: 'primary', onClick: () => openSessionNow(sess.sessionId) }, tt('supervisorOpen')),
+                    sess.supervisionPhase && sess.supervisionPhase !== 'rotated' && sess.supervisionPhase !== 'sending'
+                      ? h(Button, { variant: 'ghost', onClick: () => supervisorAction({ sessionId: sess.sessionId }, 'rotate') }, tt('supervisorRotateNow'))
+                      : null),
+                  segTurns.length > 0
+                    ? h('div', { className: 'cc-wfTurnList' }, segTurns.map((t, idx) => h('div', { className: 'cc-wfTurnRow', key: idx },
+                        h('span', { className: 'cc-wfTag' }, `第 ${t.turn} 轮`),
+                        t.interrupted ? h('span', { className: 'cc-wfTag err' }, tt('workflowInterruptedBadge')) : null,
+                        t.compacted ? h('span', { className: 'cc-wfTag warn' }, '整理记忆') : null,
+                        h('span', { className: 'cc-meta' }, [
+                          t.changedFilesCount ? `改 ${t.changedFilesCount} 文件` : '',
+                          t.toolCalls ? `${t.toolCalls} 次操作` : '',
+                          t.contextUsedPercent ? `记忆 ${t.contextUsedPercent}%` : '',
+                        ].filter(Boolean).join(' · ')),
+                        t.assistantSnippet ? h('span', { className: 'cc-hint' }, t.assistantSnippet) : null)))
+                    : null),
+              }))
+
+              if (seg.compactionAfter) {
+                steps.push(h(React.Fragment, { key: `${prefix}-l-cmp-${sIdx}` }, wfLink('对话变长 · 自动整理记忆', 'relay')))
+                steps.push(wfStepCard({
+                  id: `${prefix}-cmp-${sIdx}`,
+                  icon: 'memory',
+                  kicker: `记忆整理 #${sIdx + 1} · 第 ${seg.compactionAfter.turn} 轮后`,
+                  title: '已浓缩早期对话，释放记忆空间继续执行',
+                  desc: seg.compactionAfter.summary || '点击查看整理后的记忆摘要',
+                  badge: seg.compactionAfter.shadowedTokenCount ? `释放 ${Math.round(seg.compactionAfter.shadowedTokenCount / 1000)}k 记忆` : '已整理',
+                  badgeTone: 'warn',
+                  openId: openStep,
+                  onToggle: toggleStep,
+                  body: h('div', { className: 'cc-monitorReason' }, seg.compactionAfter.summary || '无摘要文本'),
+                }))
+              }
+            })
+          }
+
+          // Extra compactions if turns were truncated earlier
+          if (segments.length === 0 && Array.isArray(sess.compactions) && sess.compactions.length > 0) {
+            sess.compactions.forEach((c, idx) => {
+              steps.push(h(React.Fragment, { key: `${prefix}-l-xcmp-${idx}` }, wfLink('自动整理记忆', 'relay')))
+              steps.push(wfStepCard({
+                id: `${prefix}-xcmp-${idx}`,
+                icon: 'memory',
+                kicker: `记忆整理 #${idx + 1}`,
+                title: '已浓缩早期对话，释放记忆空间',
+                desc: c.summary,
+                badge: '已整理',
+                badgeTone: 'warn',
+                openId: openStep,
+                onToggle: toggleStep,
+                body: h('div', { className: 'cc-monitorReason' }, c.summary),
+              }))
+            })
+          }
+
+          // Supervisor check module (if Claude supervised this session)
+          if (Array.isArray(sess.supervisionEvents) && sess.supervisionEvents.length > 0) {
+            const latestSup = sess.supervisionEvents.at(-1)
+            const supLabel = { complete: '核查通过', continue: '指导继续推进', rotate: '自动换新窗口接力', wait: '暂不打扰' }[latestSup.decision] || latestSup.status
+            const decisions = sess.supervisionEvents.flatMap((ev) => ev.decisionsMade || [])
+            steps.push(h(React.Fragment, { key: `${prefix}-l-sup` }, wfLink()))
+            steps.push(wfStepCard({
+              id: `${prefix}-sup`,
+              icon: 'guard',
+              kicker: `Claude 监工把关（共核查 ${sess.supervisionEvents.length} 次）`,
+              title: supLabel,
+              desc: latestSup.reason || '已按目标核查完成',
+              badge: supLabel,
+              badgeTone: latestSup.decision === 'complete' ? 'ok' : latestSup.decision === 'rotate' ? 'warn' : 'accent',
+              tags: decisions.length ? [{ text: `自主拍板 ${decisions.length} 项决策`, tone: 'ok' }] : [],
+              openId: openStep,
+              onToggle: toggleStep,
+              body: h('div', { className: 'cc-wfTurnList' }, sess.supervisionEvents.map((ev) => h('div', { className: 'cc-wfTurnRow', key: ev.id },
+                h('span', { className: 'cc-wfTag' }, ev.decision || ev.status),
+                h('span', { className: 'cc-monitorReason' }, `${ev.reason}${ev.rotatedTo ? ` → 新窗口 ${ev.rotatedTo.slice(-6)}` : ''}`),
+                ev.decisionsMade?.length
+                  ? h('span', { className: 'cc-hint' }, `自主决策：${ev.decisionsMade.map((d) => `${d.topic}→${d.choice}`).join('；')}`)
+                  : null))),
+            }))
+          }
+
+          // Todo progress module (if the session tracked todos)
+          if (Array.isArray(sess.todos) && sess.todos.length > 0) {
+            const doneCount = sess.todos.filter((t) => t.status === 'completed').length
+            steps.push(h(React.Fragment, { key: `${prefix}-l-todo` }, wfLink()))
+            steps.push(wfStepCard({
+              id: `${prefix}-todo`,
+              icon: 'stage',
+              kicker: '任务清单进度',
+              title: `已完成 ${doneCount} / ${sess.todos.length} 项清单`,
+              desc: sess.todos.slice(0, 2).map((t) => `${t.status === 'completed' ? '✓' : '○'} ${t.content}`).join(' · '),
+              badge: doneCount === sess.todos.length ? '全部勾完' : '进行中',
+              badgeTone: doneCount === sess.todos.length ? 'ok' : 'accent',
+              openId: openStep,
+              onToggle: toggleStep,
+              body: h('div', { className: 'cc-wfTurnList' }, sess.todos.map((td, idx) => h('div', { className: 'cc-wfTurnRow', key: idx },
+                h('span', { className: `cc-wfTag${td.status === 'completed' ? ' ok' : ''}` }, td.status === 'completed' ? '已完成' : '待办'),
+                h('span', null, td.content)))),
+            }))
+          }
+
+          return steps
+        }
+
+        const renderFlowCanvas = () => {
+          if (!activePipeline) {
+            return h('div', { className: 'cc-wfCanvas' },
+              h('div', { className: 'cc-hint' }, workflowFilter === 'runs' ? tt('workflowRunsEmpty') : tt('workflowHistoryEmpty')))
+          }
+
+          const nodes = []
+          if (activePipeline.kind === 'run') {
+            const run = activePipeline.run
+            const draft = appendDrafts[run.id] || { title: '', objective: '' }
+            nodes.push(wfStepCard({
+              id: `run-${run.id}-goal`,
+              icon: 'goal',
+              kicker: '全自动多阶段流水线 · 总目标',
+              title: run.title,
+              desc: run.goal || run.summary,
+              badge: runStatusLabel(run.status),
+              badgeTone: run.status === 'completed' ? 'ok' : run.status === 'paused' ? 'warn' : 'accent',
+              tags: [{ text: `拆分为 ${(run.milestones || []).length} 个独立干净阶段` }],
+              openId: openStep,
+              onToggle: toggleStep,
+              body: h('div', { className: 'cc-actions' },
+                run.status === 'running'
+                  ? h(Button, { variant: 'ghost', onClick: () => runAction(run.id, 'pause') }, tt('workflowPauseRun'))
+                  : run.status === 'paused'
+                    ? h(Button, { variant: 'primary', onClick: () => runAction(run.id, 'resume') }, tt('workflowResumeRun'))
+                    : null),
+            }))
+
+            ;(run.milestones || []).forEach((ms, idx) => {
+              nodes.push(h(React.Fragment, { key: `l-ms-${ms.id}` }, wfLink(idx === 0 ? '开始执行第 1 阶段' : '上一阶段验收通过 · 开启干净新窗口', 'accent')))
+              nodes.push(wfStepCard({
+                id: `ms-${ms.id}`,
+                icon: 'stage',
+                kicker: `第 ${idx + 1} / ${(run.milestones || []).length} 阶段`,
+                title: ms.title,
+                desc: ms.completionReason || ms.objective,
+                badge: msStatusLabel(ms.status),
+                badgeTone: ms.status === 'completed' ? 'ok' : ms.status === 'running' ? 'accent' : ms.status === 'skipped' ? 'warn' : '',
+                tags: [
+                  ...(Array.isArray(ms.acceptance) && ms.acceptance.length ? [{ text: `${ms.acceptance.length} 条验收标准` }] : []),
+                  ...(ms.sessions?.length ? [{ text: ms.sessions.length > 1 ? `接力过 ${ms.sessions.length} 个对话窗口` : '1 个干净对话窗口' }] : []),
+                ],
+                openId: openStep,
+                onToggle: toggleStep,
+                body: h(React.Fragment, null,
+                  h('div', { className: 'cc-monitorReason' }, ms.objective),
+                  Array.isArray(ms.acceptance) && ms.acceptance.length
+                    ? h('ul', { className: 'cc-ol' }, ms.acceptance.map((a, i) => h('li', { key: i }, a)))
+                    : null,
+                  (ms.status === 'pending' || ms.status === 'running')
+                    ? h('div', { className: 'cc-actions' },
+                        h(Button, { variant: 'ghost', onClick: () => runAction(run.id, 'skip', { milestoneId: ms.id }) }, tt('workflowSkipMs')))
+                    : null),
+              }))
+
+              ;(ms.sessions || []).forEach((sess, sIdx) => {
+                nodes.push(h(React.Fragment, { key: `l-ms-s-${sess.sessionId}` },
+                  wfLink(sIdx > 0 ? '记忆已满 · 无缝换新窗口继续' : '', sIdx > 0 ? 'relay' : '')))
+                nodes.push(...renderSessionStorySteps(sess, `ms-${ms.id}-s-${sIdx}`, false))
+              })
+            })
+
+            nodes.push(h(React.Fragment, { key: `l-add-${run.id}` }, wfLink()))
+            const addOpen = openStep === `add-${run.id}`
+            nodes.push(
+              addOpen
+                ? h('article', { className: 'cc-wfStep open', key: `add-card-${run.id}` },
+                    h('div', { className: 'cc-wfStepBody' },
+                      h('form', { className: 'cc-monitorForm', onSubmit: (event) => submitAppendMilestone(run.id, event) },
+                        h('div', { className: 'cc-cardTitle' }, `+ ${tt('workflowAppendToggle')}`),
+                        h('label', { className: 'cc-field' },
+                          h('span', { className: 'cc-label' }, tt('workflowAppendTitle')),
+                          h('input', {
+                            className: 'cc-input',
+                            value: draft.title || '',
+                            onChange: (event) => setAppendDrafts((cur) => ({ ...cur, [run.id]: { ...draft, title: event.target.value } })),
+                          })),
+                        h('label', { className: 'cc-field' },
+                          h('span', { className: 'cc-label' }, tt('workflowAppendObjective')),
+                          h('textarea', {
+                            className: 'cc-textarea',
+                            rows: 2,
+                            value: draft.objective || '',
+                            onChange: (event) => setAppendDrafts((cur) => ({ ...cur, [run.id]: { ...draft, objective: event.target.value } })),
+                          })),
+                        h('div', { className: 'cc-actions' },
+                          h(Button, { type: 'submit', variant: 'primary', disabled: !String(draft.objective || '').trim() }, tt('workflowAppendSubmit')),
+                          h(Button, { variant: 'ghost', onClick: () => toggleStep('') }, tt('cancel'))))))
+                : h('button', {
+                    type: 'button',
+                    key: `add-btn-${run.id}`,
+                    className: 'cc-wfAddBtn',
+                    onClick: () => toggleStep(`add-${run.id}`),
+                  }, `+ ${tt('workflowAppendToggle')}`),
+            )
+          } else {
+            const sessions = activePipeline.chain.sessions || []
+            sessions.forEach((sess, idx) => {
+              if (idx > 0) {
+                const isRelay = Boolean(sess.rotatedFrom)
+                nodes.push(h(React.Fragment, { key: `l-ch-${sess.sessionId}` },
+                  wfLink(isRelay ? '对话变长 · 自动换到干净新窗口继续' : '从上一对话分支延续', isRelay ? 'relay' : '')))
+              }
+              nodes.push(...renderSessionStorySteps(sess, `ch-${idx}`, idx === 0))
+            })
+          }
+
+          if (workflowData?.decisionsMarkdown) {
+            nodes.push(h(React.Fragment, { key: 'l-decisions' }, wfLink()))
+            nodes.push(wfStepCard({
+              id: 'project-decisions',
+              icon: 'guard',
+              kicker: '自动留档 · 可随时审阅或推翻',
+              title: tt('workflowDecisionsTitle'),
+              desc: '点击展开查看 Claude 在此项目中替你自主拍板的全部工程决策',
+              badge: '随时可查',
+              openId: openStep,
+              onToggle: toggleStep,
+              body: h('pre', { className: 'cc-errorDetailsBody' }, workflowData.decisionsMarkdown),
+            }))
+          }
+
+          return h('div', { className: 'cc-wfCanvas' },
+            h('div', { className: 'cc-wfFlow' }, nodes))
+        }
+
+        return h('section', { className: 'cc-monitorHistoryPage', 'aria-busy': workflowBusy },
+          h('div', { className: 'cc-wfToolbar' },
+            h('select', {
+              className: 'cc-select',
+              'aria-label': tt('workflowProjectLabel'),
+              value: workflowProjectDir,
+              onChange: (event) => {
+                const next = event.target.value
+                setWorkflowProjectDir(next)
+                setWorkflowSelected(null)
+                setWorkflowInspectorTab('')
+                loadWorkflow(next)
+              },
+            },
+            workflowProjects.length
+              ? workflowProjects.map((p) => h('option', { key: p.projectDir, value: p.projectDir },
+                  `${p.title} (${p.sessionCount} 会话${p.runCount ? ` · ${p.runCount} 队列` : ''})`))
+              : h('option', { value: '' }, tt('workflowNoProjects'))),
+            h(Button, { variant: 'ghost', busy: workflowBusy, disabled: workflowBusy, onClick: () => loadWorkflow(workflowProjectDir) }, tt('workflowRefresh')),
+            h('div', { className: 'cc-wfFilterPills' },
+              [['all', 'workflowFilterAll'], ['runs', 'workflowFilterRuns'], ['history', 'workflowFilterHistory'], ['compacted', 'workflowFilterCompacted']].map(([k, label]) =>
+                h('button', {
+                  type: 'button',
+                  key: k,
+                  className: `cc-wfPill${workflowFilter === k ? ' on' : ''}`,
+                  onClick: () => setWorkflowFilter(k),
+                }, tt(label))))),
+          h('p', { className: 'cc-hint' }, tt('workflowZeroTokenHint')),
+          workflowError ? h('div', { className: 'cc-inlineWarn', role: 'alert' }, workflowError) : null,
+          workflowBusy && !workflowData ? h('div', { className: 'cc-monitorBand cc-hint' }, tt('workflowLoading')) : null,
+          workflowData ? h(React.Fragment, null,
+            h('dl', { className: 'cc-monitorStats' }, tallies.map(([key, label]) =>
+              h('div', { className: 'cc-monitorStat', key },
+                h('dt', { className: 'cc-monitorLabel' }, tt(label)),
+                h('dd', { className: 'cc-monitorNumber' }, sum ? Number(sum[key] || 0).toLocaleString() : '0')))),
+            h('div', { className: 'cc-wfShell' },
+              h('aside', { className: 'cc-wfSidebar' },
+                visibleRuns.length > 0 ? h('div', { className: 'cc-wfSideGroup' }, tt('workflowRunsTitle')) : null,
+                pipelines.filter((p) => p.kind === 'run').map((p) => h('button', {
+                  type: 'button',
+                  key: p.key,
+                  className: `cc-wfSideItem${activePipeline?.key === p.key ? ' on' : ''}`,
+                  onClick: () => { setWorkflowSelected(p.key); setWorkflowInspectorTab('') },
+                },
+                h('span', { className: 'cc-wfSideTitle' },
+                  h('span', { className: `cc-wfStatusDot${p.dot ? ` ${p.dot}` : ''}` }),
+                  p.title),
+                h('span', { className: 'cc-wfSideSub' }, p.sub))),
+                visibleChains.length > 0 ? h('div', { className: 'cc-wfSideGroup' }, tt('workflowHistoryTitle')) : null,
+                pipelines.filter((p) => p.kind === 'chain').map((p) => h('button', {
+                  type: 'button',
+                  key: p.key,
+                  className: `cc-wfSideItem${activePipeline?.key === p.key ? ' on' : ''}`,
+                  onClick: () => { setWorkflowSelected(p.key); setWorkflowInspectorTab('') },
+                },
+                h('span', { className: 'cc-wfSideTitle' },
+                  h('span', { className: `cc-wfStatusDot${p.dot ? ` ${p.dot}` : ''}` }),
+                  p.title),
+                h('span', { className: 'cc-wfSideSub' }, p.sub))),
+                pipelines.length === 0 ? h('div', { className: 'cc-hint' }, tt('workflowHistoryEmpty')) : null),
+              renderFlowCanvas())) : null)
+      }
+
       function renderSupervisionPage() {
         return h('div', { className: 'cc-supervisionPage' },
           h('nav', { className: 'cc-modeTabs cc-monitorNav', 'aria-label': tt('supervisorTitle') },
-            [['overview', 'supervisorOverview'], ['adopt', 'supervisorAdoptButton'], ['history', 'supervisorHistoryButton'], ['settings', 'supervisorSettingsButton']].map(([key, label]) =>
+            [['overview', 'supervisorOverview'], ['workflow', 'workflowTab'], ['adopt', 'supervisorAdoptButton'], ['history', 'supervisorHistoryButton'], ['settings', 'supervisorSettingsButton']].map(([key, label]) =>
               h('button', { type: 'button', key, className: supervisionView === key ? 'on' : '', 'aria-pressed': supervisionView === key,
                 onClick: () => setSupervisionView(key) }, tt(label)))),
           supervisionError || supervisionStatus.error ? h('div', { className: 'cc-inlineWarn', role: 'alert' }, supervisionError || supervisionStatus.error) : null,
           supervisionView === 'settings' ? renderSupervisionSettings()
-            : supervisionView === 'adopt' ? renderSupervisionAdopt()
-              : supervisionView === 'history' ? renderSupervisionHistory() : renderSupervisionOverview())
+            : supervisionView === 'workflow' ? renderSupervisionWorkflow()
+              : supervisionView === 'adopt' ? renderSupervisionAdopt()
+                : supervisionView === 'history' ? renderSupervisionHistory() : renderSupervisionOverview())
       }
 
 
@@ -3385,7 +4224,7 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'cc-card' },
         h('div', { className: 'cc-cardTitle' }, tt('engine')),
-        h(PromptEditor, { key: form.engine, ids: form.engine === 'cli' ? ['brief', 'commanderSystem'] : ['desktop'], tt }),
+        h(PromptEditor, { key: form.engine, ids: form.engine === 'cli' ? ['brief', 'autopilot', 'commanderSystem'] : ['desktop'], tt }),
         h(
           'div',
           { className: 'cc-seg', role: 'tablist', 'aria-label': tt('engine') },
@@ -3490,14 +4329,28 @@ window.__ModuleLoader__.load({
           { className: 'cc-actions' },
           form.engine === 'cli'
             ? h(
-                Button,
-                {
-                  variant: 'primary',
-                  busy: startingBrief || (running && job && (job.kind === 'brief' || job.kind === 'brief-session')),
-                  disabled: startingBrief || running || !cliReady,
-                  onClick: startBrief,
-                },
-                startingBrief || (running && job && (job.kind === 'brief' || job.kind === 'brief-session')) ? tt('starting') : tt('startBrief'),
+                React.Fragment,
+                null,
+                h(
+                  Button,
+                  {
+                    variant: 'primary',
+                    busy: startingBrief || (running && job && (job.kind === 'brief' || job.kind === 'brief-session')),
+                    disabled: startingBrief || running || !cliReady,
+                    onClick: startBrief,
+                  },
+                  startingBrief || (running && job && (job.kind === 'brief' || job.kind === 'brief-session')) ? tt('starting') : tt('startBrief'),
+                ),
+                h(
+                  Button,
+                  {
+                    variant: 'ghost',
+                    busy: running && job && job.kind === 'autopilot',
+                    disabled: startingBrief || running || !cliReady,
+                    onClick: startAutopilot,
+                  },
+                  running && job && job.kind === 'autopilot' ? tt('startingAutopilot') : tt('startAutopilot'),
+                ),
               )
             : h(
                 Button,
@@ -3620,6 +4473,14 @@ window.__ModuleLoader__.load({
                 )
               : null,
             h('code', { className: 'cc-code' }, dispatch.sessionId || ''),
+            Array.isArray(dispatch.decisionsMade) && dispatch.decisionsMade.length > 0
+              ? h(
+                  'div',
+                  { className: 'cc-hint' },
+                  `${tt('autopilotDecisionsTitle')}：`,
+                  h('ul', null, dispatch.decisionsMade.map((item, index) => h('li', { key: index }, `${item.topic}：${item.choice}${item.rationale ? `（${item.rationale}）` : ''}`))),
+                )
+              : null,
             h('div', { className: 'cc-hint' }, tt('sessionOpenHint')),
           ),
           h(
@@ -3647,17 +4508,17 @@ window.__ModuleLoader__.load({
         rightCard = h(
           'div',
           { className: 'cc-card' },
-          job && (job.kind === 'brief' || job.kind === 'brief-session') && running
+          job && (job.kind === 'brief' || job.kind === 'brief-session' || job.kind === 'autopilot') && running
             ? h(
                 'div',
                 { className: 'cc-progress' },
                 h('span', { className: 'cc-spinner cc-spinnerDark' }),
-                h('span', null, job.phase || tt('starting')),
+                h('span', null, job.phase || (job.kind === 'autopilot' ? tt('startingAutopilot') : tt('starting'))),
                 h('span', { className: 'cc-progressTime' }, `${elapsed}s`),
               )
             : null,
-          job && (job.kind === 'brief' || job.kind === 'brief-session') && job.state === 'error'
-            ? h(Notice, { notice: { message: job.error, hint: job.hint, details: job.details }, tt, onRetry: startBrief })
+          job && (job.kind === 'brief' || job.kind === 'brief-session' || job.kind === 'autopilot') && job.state === 'error'
+            ? h(Notice, { notice: { message: job.error, hint: job.hint, details: job.details }, tt, onRetry: job.kind === 'autopilot' ? startAutopilot : startBrief })
             : null,
           brief
             ? h(
@@ -3748,7 +4609,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'cc-card' },
           job && job.state === 'error'
-            ? h(Notice, { notice: { message: job.error, hint: job.hint, details: job.details }, tt, onRetry: startBrief })
+            ? h(Notice, { notice: { message: job.error, hint: job.hint, details: job.details }, tt, onRetry: job.kind === 'autopilot' ? startAutopilot : startBrief })
             : null,
           job && job.state === 'cancelled'
             ? h('div', { className: 'cc-hint' }, tt('cancelled'))
@@ -3804,6 +4665,14 @@ window.__ModuleLoader__.load({
               h('div', { className: 'cc-cardTitle' }, refined.projectTitle || form.projectName || tt('handoff')),
               metaParts.length > 0 ? h('div', { className: 'cc-meta' }, metaParts.join(' · ')) : null,
             ),
+            refined.blocked && Array.isArray(refined.blockers) && refined.blockers.length > 0
+              ? h(
+                  'div',
+                  { className: 'cc-inlineWarn', role: 'alert' },
+                  h('strong', null, tt('autopilotBlockedTitle')),
+                  h('ul', null, refined.blockers.map((item, index) => h('li', { key: `blocker-${index}` }, item))),
+                )
+              : null,
             refined.summary ? h('div', { className: 'cc-prose' }, refined.summary) : null,
             Array.isArray(refined.plan) && refined.plan.length > 0
               ? h(
@@ -6274,6 +7143,331 @@ body[data-dsh-claude-style] .cc-panel {
 .cc-supervisionPage .cc-btn.link { min-block-size: 26px; padding-block: 2px; }
 .cc-modeTabs button:focus-visible,
 .cc-supervisionPage summary:focus-visible { outline: 2px solid var(--cc-accent-strong); outline-offset: 2px; }
+.cc-wfToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cc-wfFilterPills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cc-wfPill {
+  border: 1px solid var(--cc-line);
+  background: var(--cc-paper);
+  color: var(--cc-ink-2);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.cc-wfPill.on {
+  border-color: var(--cc-accent);
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent-strong);
+  font-weight: 600;
+}
+.cc-wfShell {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+@container (max-width: 720px) {
+  .cc-wfShell { grid-template-columns: 1fr; }
+}
+.cc-wfSidebar {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--cc-line);
+  border-radius: var(--cc-r-md);
+  background: var(--cc-paper);
+  max-block-size: 620px;
+  overflow-y: auto;
+}
+.cc-wfSideGroup {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cc-muted);
+  padding: 4px 6px 2px;
+}
+.cc-wfSideItem {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--cc-r-sm);
+  background: transparent;
+  color: var(--cc-ink);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cc-wfSideItem:hover {
+  background: var(--cc-paper-2);
+}
+.cc-wfSideItem.on {
+  background: var(--cc-accent-soft);
+  border-color: var(--cc-accent);
+}
+.cc-wfSideTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.cc-wfSideSub {
+  font-size: 11px;
+  color: var(--cc-ink-2);
+  padding-inline-start: 14px;
+}
+.cc-wfStatusDot {
+  flex: 0 0 8px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 999px;
+  background: var(--cc-line-strong);
+}
+.cc-wfStatusDot.running {
+  background: var(--cc-accent);
+  box-shadow: 0 0 0 3px var(--cc-accent-soft);
+}
+.cc-wfStatusDot.completed { background: var(--cc-ok); }
+.cc-wfStatusDot.warn { background: var(--cc-warn); }
+.cc-wfStatusDot.err { background: var(--cc-err); }
+.cc-wfCanvas {
+  padding: 20px 16px 24px;
+  border: 1px solid var(--cc-line);
+  border-radius: var(--cc-r-md);
+  background-color: var(--cc-paper-2);
+  background-image: radial-gradient(var(--cc-line-strong) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.cc-wfFlow {
+  display: grid;
+  justify-items: center;
+  max-inline-size: 560px;
+  margin-inline: auto;
+}
+.cc-wfStep {
+  inline-size: 100%;
+  border: 1px solid var(--cc-line-strong);
+  border-radius: var(--cc-r-md);
+  background: var(--cc-paper);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--cc-ink) 5%, transparent);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+  overflow: hidden;
+}
+.cc-wfStep:hover {
+  border-color: color-mix(in srgb, var(--cc-accent) 60%, var(--cc-line-strong));
+}
+.cc-wfStep.open {
+  border-color: var(--cc-accent);
+  box-shadow: 0 0 0 2px var(--cc-accent-soft), 0 4px 12px color-mix(in srgb, var(--cc-ink) 6%, transparent);
+}
+.cc-wfStepBtn {
+  inline-size: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 0;
+  background: transparent;
+  color: var(--cc-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.cc-wfIcon {
+  flex: 0 0 36px;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--cc-paper-2);
+  color: var(--cc-ink-2);
+  border: 1px solid var(--cc-line);
+}
+.cc-wfIcon.goal {
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent-strong);
+  border-color: color-mix(in srgb, var(--cc-accent) 30%, transparent);
+}
+.cc-wfIcon.stage {
+  background: color-mix(in srgb, var(--cc-ink) 7%, var(--cc-paper));
+  color: var(--cc-ink);
+}
+.cc-wfIcon.work {
+  background: color-mix(in srgb, #2f6f9f 12%, var(--cc-paper));
+  color: #2f6f9f;
+  border-color: color-mix(in srgb, #2f6f9f 28%, transparent);
+}
+.cc-wfIcon.memory {
+  background: color-mix(in srgb, var(--cc-warn) 14%, var(--cc-paper));
+  color: var(--cc-warn);
+  border-color: color-mix(in srgb, var(--cc-warn) 32%, transparent);
+}
+.cc-wfIcon.guard {
+  background: color-mix(in srgb, var(--cc-ok) 13%, var(--cc-paper));
+  color: var(--cc-ok);
+  border-color: color-mix(in srgb, var(--cc-ok) 30%, transparent);
+}
+.cc-wfStepMain {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: grid;
+  gap: 4px;
+}
+.cc-wfStepTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cc-wfStepKicker {
+  font-size: 11px;
+  color: var(--cc-muted);
+}
+.cc-wfStepTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--cc-ink);
+}
+.cc-wfStepDesc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--cc-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cc-wfStepTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 2px;
+}
+.cc-wfTag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--cc-paper-2);
+  border: 1px solid var(--cc-line);
+  color: var(--cc-ink-2);
+  white-space: nowrap;
+}
+.cc-wfTag.ok {
+  border-color: color-mix(in srgb, var(--cc-ok) 40%, transparent);
+  background: color-mix(in srgb, var(--cc-ok) 10%, var(--cc-paper));
+  color: var(--cc-ok);
+}
+.cc-wfTag.warn {
+  border-color: color-mix(in srgb, var(--cc-warn) 45%, transparent);
+  background: color-mix(in srgb, var(--cc-warn) 10%, var(--cc-paper));
+  color: var(--cc-warn);
+}
+.cc-wfTag.err {
+  border-color: color-mix(in srgb, var(--cc-err) 45%, transparent);
+  background: color-mix(in srgb, var(--cc-err) 10%, var(--cc-paper));
+  color: var(--cc-err);
+}
+.cc-wfTag.accent {
+  border-color: color-mix(in srgb, var(--cc-accent) 45%, transparent);
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent-strong);
+}
+.cc-wfMeter {
+  inline-size: 100%;
+  block-size: 6px;
+  border-radius: 999px;
+  background: var(--cc-paper-2);
+  border: 1px solid var(--cc-line);
+  overflow: hidden;
+  margin-block-start: 2px;
+}
+.cc-wfMeterFill {
+  display: block;
+  block-size: 100%;
+  border-radius: 999px;
+  background: var(--cc-ok);
+}
+.cc-wfMeterFill.warn { background: var(--cc-warn); }
+.cc-wfMeterFill.hot { background: var(--cc-err); }
+.cc-wfStepBody {
+  display: grid;
+  gap: 10px;
+  padding: 12px 15px 14px;
+  border-block-start: 1px solid var(--cc-line);
+  background: color-mix(in srgb, var(--cc-paper-2) 55%, var(--cc-paper));
+}
+.cc-wfLink {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: 2px;
+  color: var(--cc-line-strong);
+}
+.cc-wfLink.relay { color: var(--cc-warn); }
+.cc-wfLink.accent { color: var(--cc-accent); }
+.cc-wfLinkSvg {
+  inline-size: 16px;
+  block-size: 26px;
+  overflow: visible;
+}
+.cc-wfLinkBadge {
+  font-size: 11px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--cc-paper);
+  border: 1px solid var(--cc-line-strong);
+  color: var(--cc-ink-2);
+  margin-block: -2px 2px;
+}
+.cc-wfLink.relay .cc-wfLinkBadge {
+  border-color: color-mix(in srgb, var(--cc-warn) 50%, transparent);
+  color: var(--cc-warn);
+}
+.cc-wfAddBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px dashed var(--cc-line-strong);
+  border-radius: 999px;
+  background: var(--cc-paper);
+  color: var(--cc-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cc-wfAddBtn:hover {
+  border-color: var(--cc-accent);
+  color: var(--cc-accent-strong);
+}
+.cc-wfTurnList {
+  display: grid;
+  gap: 6px;
+  max-block-size: 260px;
+  overflow-y: auto;
+}
+.cc-wfTurnRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  font-size: 12px;
+  border: 1px solid var(--cc-line);
+  border-radius: var(--cc-r-xs);
+  background: var(--cc-paper);
+}
 
 /* ---------- scrollbars ---------- */
 

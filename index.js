@@ -20,7 +20,10 @@ import path from 'node:path'
 import { attachAcceptance } from './lib/acceptance/host.js'
 import { attachReviewPrompt } from './lib/acceptance/review.js'
 import { attachSupervision } from './lib/supervision.js'
+import { buildMilestoneBrief, createAutopilotRuns, normalizeMilestones } from './lib/autopilot-runs.js'
+import { buildProjectWorkflow, listWorkflowProjects, summarizeSessionEvents } from './lib/workflow-view.js'
 import { DesktopSupervisionBridge, desktopConnectionState, probeClaudeDesktop, desktopConfigCandidates, desktopNodeExecutable } from './lib/desktop-supervision-bridge.js'
+import { DshControlBridge } from './lib/dsh-control-bridge.js'
 import { fileURLToPath } from 'node:url'
 import { buildSupervisionPrompt, isActivelyMonitored, migrateWorkflowSettings, supervisionSettings, SUPERVISION_SCHEMA } from './lib/supervision-policy.js'
 import { redact } from './lib/acceptance/contract.js'
@@ -260,6 +263,58 @@ const REFINE_SCHEMA = {
     dshPrompt: { type: 'string' },
   },
   required: ['projectTitle', 'summary', 'plan', 'acceptance', 'risks', 'dshPrompt'],
+  additionalProperties: false,
+}
+
+const AUTOPILOT_SCHEMA = {
+  type: 'object',
+  properties: {
+    projectTitle: { type: 'string' },
+    summary: { type: 'string' },
+    decisionsMade: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          topic: { type: 'string' },
+          choice: { type: 'string' },
+          rationale: { type: 'string' },
+        },
+        required: ['topic', 'choice', 'rationale'],
+        additionalProperties: false,
+      },
+    },
+    blockers: { type: 'array', items: { type: 'string' } },
+    plan: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          step: { type: 'string' },
+          outcome: { type: 'string' },
+        },
+        required: ['step', 'outcome'],
+        additionalProperties: false,
+      },
+    },
+    milestones: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          objective: { type: 'string' },
+          acceptance: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['title', 'objective', 'acceptance'],
+        additionalProperties: false,
+      },
+    },
+    acceptance: { type: 'array', items: { type: 'string' } },
+    risks: { type: 'array', items: { type: 'string' } },
+    dshPrompt: { type: 'string' },
+  },
+  required: ['projectTitle', 'summary', 'decisionsMade', 'blockers', 'plan', 'milestones', 'acceptance', 'risks', 'dshPrompt'],
   additionalProperties: false,
 }
 
@@ -680,7 +735,7 @@ function apiHint(stderr, proxy) {
  * @returns {{ promise: Promise<{data: object, meta: object}>, cancel: () => void }}
  */
 function startClaudeRun({ executable, prompt, cwd, schema, systemPrompt, permissionMode, model, resume, forkSession = false, timeoutMs, proxy, label }) {
-  const command = spawnCommand(executable, cliArgs({ permissionMode, schema, model, systemPrompt, resume, forkSession, readOnly: label === 'supervision' }))
+  const command = spawnCommand(executable, cliArgs({ permissionMode, schema, model, systemPrompt, resume, forkSession, readOnly: label === 'supervision' || label === 'autopilot' }))
   const child = spawn(command.file, command.args, {
     cwd,
     env: childEnv(),
@@ -1395,8 +1450,8 @@ export function apply(ctx, config = {}) {
     const previous = sessions[key] && typeof sessions[key] === 'object' ? sessions[key] : {}
     // Monitoring is an independent read-only query, not a continuation of the
     // planner's conversation. Never mix supervision turns into its resume map.
-    let resume = label === 'supervision' ? '' : previous.sessionId
-    let forkSession = label !== 'supervision' && Boolean(previous.forkPending && resume)
+    let resume = label === 'supervision' || label === 'autopilot' ? '' : previous.sessionId
+    let forkSession = label !== 'supervision' && label !== 'autopilot' && Boolean(previous.forkPending && resume)
     const forkFrom = forkSession ? resume : ''
     const engine = await engineFor()
     const native = options.executable === SDK_SENTINEL ? '' : options.executable || ''
@@ -1913,6 +1968,7 @@ export function apply(ctx, config = {}) {
 
   const desktopBridge = new DesktopSupervisionBridge({ home: path.resolve(dshHome()) })
   const desktopEntry = fileURLToPath(new URL('./bin/desktop-supervision-mcp.mjs', import.meta.url))
+  const controlEntry = fileURLToPath(new URL('./bin/dsh-control-mcp.mjs', import.meta.url))
   let desktopProcessCache = { at: 0, value: null }, desktopProbe
   async function desktopConnectionInfo(force = false) {
     if (force || !desktopProcessCache.value || Date.now() - desktopProcessCache.at > 15_000) {
@@ -1926,9 +1982,69 @@ export function apply(ctx, config = {}) {
     const configPath = desktopConfigCandidates({ appPath, explicit: expand(config.desktopConfigPath) })[0] || ''
     const nodePath = desktopNodeExecutable(desktopBridge.home, expand(config.desktopBridgeNodePath))
     const entryPath = isFile(desktopEntry) ? desktopEntry : ''
+    const controlEntryPath = isFile(controlEntry) ? controlEntry : ''
     const configuration = configPath ? desktopBridge.configuration(configPath, nodePath, entryPath) : { configured: false, configPath }
-    return { ...desktopConnectionState({ application, configuration, connection: desktopBridge.connection(), nodePath, entryPath }), nodePath, entryPath }
+    return { ...desktopConnectionState({ application, configuration, connection: desktopBridge.connection(), nodePath, entryPath }), nodePath, entryPath, controlEntryPath }
   }
+  let decisionLedgerWrites = Promise.resolve()
+  function appendDecisionLedger({ workspace, sessionId = '', decisionsMade = [], reason = '', source = 'supervisor' }) {
+    const dir = expand(workspace)
+    const items = Array.isArray(decisionsMade) ? decisionsMade.filter((item) => item && item.topic && item.choice) : []
+    if (!dir || !isDir(dir) || !items.length) return Promise.resolve()
+    const file = path.join(dir, '.dsh', 'autopilot', 'decisions.md')
+    const stamp = new Date().toISOString()
+    const lines = [
+      `## ${stamp} · ${source}${sessionId ? ` · ${sessionId}` : ''}`,
+      reason ? `> 背景：${redact(String(reason)).replace(/\s+/g, ' ').slice(0, 400)}` : '',
+      ...items.map((item) => `- **${redact(String(item.topic))}**：${redact(String(item.choice))}${item.rationale ? `（理由：${redact(String(item.rationale))}）` : ''}`),
+      '',
+    ].filter((line) => line !== '').join('\n') + '\n\n'
+    const task = decisionLedgerWrites.then(async () => {
+      await mkdir(path.dirname(file), { recursive: true })
+      const header = !existsSync(file)
+        ? '# Autopilot 自主决策账本\n\n> 由 Claude on DSH 在全自动模式下自主拍板并记录，随时可审阅或推翻。\n\n'
+        : ''
+      await appendFile(file, header + lines, 'utf8')
+    })
+    decisionLedgerWrites = task.catch((err) => {
+      ctx.logger?.warn?.(`[claude-on-dsh] 无法写入决策账本：${messageOf(err)}`)
+    })
+    return task
+  }
+
+  const autopilotRuns = createAutopilotRuns({
+    file: path.join(dshHome(), 'claude-on-dsh', 'autopilot-runs.json'),
+    logger: (line) => ctx.logger?.info?.(line),
+  })
+
+  async function readDecisionLedger(workspace) {
+    const dir = expand(workspace)
+    if (!dir || !isDir(dir)) return ''
+    const file = path.join(dir, '.dsh', 'autopilot', 'decisions.md')
+    if (!isFile(file)) return ''
+    try { return (await readFile(file, 'utf8')).slice(-30_000) } catch { return '' }
+  }
+
+  async function launchMilestoneSession(run, milestone, extra = {}) {
+    const decisionsExcerpt = (await readDecisionLedger(run.workspace)).slice(-2000)
+    const brief = extra.briefOverride || buildMilestoneBrief(run, milestone, { decisionsExcerpt })
+    const multi = Array.isArray(run.milestones) && run.milestones.length > 1
+    const dispatched = await dispatch({
+      projectDir: run.workspace,
+      title: multi ? `${run.title} · ${milestone.title}` : run.title,
+      goal: milestone.objective,
+      brief,
+      engine: 'cli',
+      agentPreset: run.agentPreset,
+      runId: run.id,
+      milestoneId: milestone.id,
+      costUsd: extra.costUsd,
+      durationMs: extra.durationMs,
+    })
+    await autopilotRuns.startMilestone(run.id, milestone.id, dispatched.sessionId)
+    return dispatched
+  }
+
   const supervisor = attachSupervision({
     ctx,
     file: path.join(dshHome(), 'claude-on-dsh', 'supervision.json'),
@@ -1957,7 +2073,15 @@ export function apply(ctx, config = {}) {
         // Everything submitted is redacted; filesystem access remains read-only.
         limits: 'Only supplied transcript excerpts and read-only repository evidence are available.',
       }
-      const prompt = redact(buildSupervisionPrompt(snapshot, context))
+      const supCfg = request.settings || acceptanceSettings.supervision || {}
+      const prompt = redact(buildSupervisionPrompt(snapshot, context, {
+        autonomousDecisions: supCfg.autonomousDecisions === true,
+        decisionPreferences: supCfg.decisionPreferences || '',
+        autoRotate: supCfg.autoRotate === true,
+        rotateRecommended: request.rotateRecommended === true,
+        rotateReasons: request.rotateReasons || [],
+        rotationCount: request.rotationCount || 0,
+      }))
       if (request.engine === 'desktop') return { pendingDesktop: true, prompt }
       const executable = engineExecutable()
       if (!executable) throw userError('Claude 监工未找到可用 CLI / SDK', '', 500)
@@ -1974,6 +2098,118 @@ export function apply(ctx, config = {}) {
       content: [{ type: 'text', text: message }],
       clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }, AbortSignal.timeout(60_000)),
+    onDecisions: async ({ workspace, sessionId, decisionsMade, reason }) => {
+      await appendDecisionLedger({ workspace, sessionId, decisionsMade, reason, source: 'supervisor' })
+    },
+    onSessionRotated: async ({ fromSessionId, toSessionId }) => {
+      await autopilotRuns.recordRotation(fromSessionId, toSessionId)
+    },
+    onSessionCompleted: async ({ sessionId, decision }) => {
+      const progressed = await autopilotRuns.completeSessionMilestone(sessionId, {
+        reason: decision.reason,
+        evidence: decision.evidence,
+      })
+      if (!progressed || !progressed.nextMilestone) return null
+      const launched = await launchMilestoneSession(progressed.run, progressed.nextMilestone)
+      return { advancedToSessionId: launched.sessionId, runId: progressed.run.id, milestoneId: progressed.nextMilestone.id }
+    },
+    rotateSession: async ({ fromSessionId, workspace, objective, agentPreset, handoffMessage, reason, requestId, archiveOld }) => {
+      const dir = expand(workspace)
+      if (!dir || !isDir(dir)) throw new Error(`换会话接力失败：工作目录不存在（${dir || '空'}）`)
+      let resolvedPreset = ''
+      try {
+        resolvedPreset = await resolveAgentPreset(agentPreset)
+      } catch {
+        try { resolvedPreset = await resolveAgentPreset('') } catch { resolvedPreset = '' }
+      }
+      const title = path.basename(dir)
+      const ws = await ctx.workspaceRegistry.create(dir, title)
+      const created = await ctx.sessionController.create({
+        workspaceId: ws.id,
+        ...(resolvedPreset ? { agentPreset: resolvedPreset } : {}),
+      })
+      let live = ctx.sessions.get(created.sessionId)
+      let activated = undefined
+      if (!live) {
+        const resolved = await ctx.sessionController.resolveAgent(created.sessionId)
+        if (resolved && resolved.agent) activated = resolved.agent
+        live = ctx.sessions.get(created.sessionId)
+      }
+      if (!live) throw new Error('换会话接力已创建新会话，但无法激活它')
+      const pinPermission = shouldPinPermission({
+        configured: settings.dispatchPermissionPreset,
+        agentPreset: resolvedPreset,
+        claudePresetIds: settings.claudePresetIds,
+      })
+      let permission = settings.permissionPreset
+      if (!pinPermission) {
+        try { permission = ctx.permissionPresets.current(live) } catch { permission = 'preset-owner' }
+      } else {
+        try {
+          ctx.permissionPresets.set(live, permission)
+          permission = ctx.permissionPresets.current(live)
+        } catch {
+          try {
+            if (!activated) {
+              const resolved = await ctx.sessionController.resolveAgent(created.sessionId)
+              if (resolved && resolved.agent) activated = resolved.agent
+            }
+            if (activated) ctx.approval.setPolicy(activated, 'never')
+          } catch {}
+          try { permission = ctx.permissionPresets.current(live) } catch { permission = 'custom' }
+        }
+      }
+      reviewPrompt.arm(created.sessionId, { workspace: dir, title: ws.title || title, source: 'rotate' })
+      try {
+        await ctx.sessionController.prompt({
+          sessionId: created.sessionId,
+          requestId: requestId || randomUUID(),
+          mode: 'queue',
+          content: [{ type: 'text', text: handoffMessage }],
+          clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }, AbortSignal.timeout(60_000))
+      } catch (error) {
+        reviewPrompt.disarm(created.sessionId)
+        throw error
+      }
+      try {
+        await writeContentRecord({
+          kind: 'rotate',
+          title: `接力：${ws.title || title}`,
+          sessionId: created.sessionId,
+          projectDir: dir,
+          claudeSessionId: await currentClaudeSessionId(dir),
+          content: `来源会话：${fromSessionId}\n原因：${reason || ''}\n\n${handoffMessage}`,
+        })
+      } catch (err) {
+        ctx.logger?.warn?.(`[claude-on-dsh] 无法写入接力记录：${messageOf(err)}`)
+      }
+      try {
+        await appendHistory({
+          id: randomUUID(),
+          at: Date.now(),
+          title: ws.title || title,
+          projectDir: dir,
+          sessionId: created.sessionId,
+          workspaceId: ws.id,
+          engine: 'cli',
+          agentPreset: resolvedPreset,
+          chars: handoffMessage.length,
+          costUsd: null,
+          durationMs: null,
+          permission,
+          permissionPinned: pinPermission,
+          source: 'rotate',
+          rotatedFrom: fromSessionId,
+        })
+      } catch (err) {
+        ctx.logger?.warn?.(`[claude-on-dsh] 无法写入接力历史：${messageOf(err)}`)
+      }
+      if (archiveOld && fromSessionId && typeof ctx.workspaceRegistry?.archiveSession === 'function') {
+        try { await ctx.workspaceRegistry.archiveSession(fromSessionId, { stopActivity: false }) } catch {}
+      }
+      return { sessionId: created.sessionId, workspace: dir, agentPreset: resolvedPreset }
+    },
     resumeGoal: async (id, expected) => {
       const goals = typeof ctx.get === 'function' ? ctx.get('goals') : ctx.goals
       const agent = ctx.agents?.get?.(id)
@@ -1981,7 +2217,10 @@ export function apply(ctx, config = {}) {
       const current = await goals.get(agent)
       if (!current) return false
       if (current.id !== expected.id || current.revision !== expected.revision) throw new Error('原生目标已更新，未恢复旧目标')
-      if (current.phase === 'complete') throw new Error('原生目标已完成，监工未重新启动它')
+      // When the native goal already marked itself complete, Claude may still
+      // have found verified gaps or new user requirements. Fall back to a normal
+      // continuation message instead of throwing into `attention`.
+      if (current.phase === 'complete') return false
       if (current.phase === 'active' && current.activation === 'armed') return 'already-active'
       if (typeof goals.resume !== 'function') return false
       await goals.resume(agent, { id: current.id, revision: current.revision })
@@ -2107,6 +2346,285 @@ export function apply(ctx, config = {}) {
     timer.unref?.()
     return () => clearInterval(timer)
   }, 'claude-on-dsh: desktop review mailbox')
+
+  const controlBridge = new DshControlBridge({
+    home: path.resolve(dshHome()),
+    ...(config.controlBridgeRoot ? { root: expand(config.controlBridgeRoot) } : {}),
+  })
+  async function handleControlAction(action, params = {}) {
+    if (action === 'status') {
+      const det = await detect()
+      const presets = await availableAgentPresets()
+      const sup = supervisor.list()
+      return {
+        online: true,
+        pid: process.pid,
+        dshHome: path.resolve(dshHome()),
+        detect: det,
+        presets,
+        settings: acceptanceSettings,
+        supervision: { enabled: sup.enabled, sleepMode: sup.sleepMode, engine: sup.engine, stats: sup.stats, activeCount: sup.items.filter(isActivelyMonitored).length },
+        runsCount: autopilotRuns.list().length,
+      }
+    }
+    if (action === 'list_sessions') {
+      const result = await ctx.sessionController.list({}, AbortSignal.timeout(20_000))
+      const rows = supervisor.list().items
+      const monitored = new Set(rows.filter((row) => isActivelyMonitored(row)).map((row) => row.sessionId))
+      const phases = new Map(rows.map((row) => [row.sessionId, row.phase]))
+      const filterDir = expand(params.projectDir).toLowerCase()
+      const search = text(params.search).trim().toLowerCase()
+      const limit = Math.min(100, Math.max(1, Number(params.limit) || 30))
+      const items = latestForkSessions(result.items || [])
+        .map((item) => ({
+          sessionId: item.sessionId,
+          title: text(item.projections?.values?.title).trim() || text(item.title).trim(),
+          forkSessionIds: item.forkSessionIds,
+          cwd: item.cwd,
+          updatedAt: item.updatedAt,
+          running: Boolean(item.running),
+          monitored: monitored.has(item.sessionId),
+          supervisionPhase: text(phases.get(item.sessionId)).trim(),
+        }))
+        .filter((item) => (!filterDir || String(item.cwd || '').toLowerCase() === filterDir)
+          && (!search || `${item.title} ${item.cwd} ${item.sessionId}`.toLowerCase().includes(search)))
+        .slice(0, limit)
+      return { items, total: items.length }
+    }
+    if (action === 'read_session') {
+      const id = text(params.sessionId).trim()
+      if (!id) throw userError('缺少 sessionId', '', 400)
+      const inspected = await readSession(ctx, id, AbortSignal.timeout(30_000))
+      const events = Array.isArray(inspected.events) ? inspected.events : []
+      const summary = summarizeSessionEvents(events, inspected.meta || {})
+      const recentCount = Math.min(30, Math.max(1, Number(params.recentMessages) || 8))
+      const recent = recentConversation(events, recentCount)
+      const supRow = supervisor.list().items.find((r) => r.sessionId === id) || null
+      return {
+        sessionId: id,
+        workspace: text(inspected.meta?.cwd),
+        summary,
+        recent,
+        supervision: supRow,
+      }
+    }
+    if (action === 'dispatch') {
+      return dispatch({
+        projectDir: params.projectDir,
+        title: params.title,
+        goal: params.goal,
+        brief: params.brief,
+        agentPreset: params.agentPreset,
+        engine: 'mcp',
+      })
+    }
+    if (action === 'send_message') {
+      const id = text(params.sessionId).trim()
+      const msg = text(params.message).trim()
+      if (!id || !msg) throw userError('缺少 sessionId 或 message', '', 400)
+      const res = await ctx.sessionController.prompt({
+        sessionId: id,
+        requestId: randomUUID(),
+        mode: 'queue',
+        content: [{ type: 'text', text: msg }],
+        clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }, AbortSignal.timeout(60_000))
+      return { sessionId: id, accepted: res?.accepted !== false }
+    }
+    if (action === 'cancel_session') {
+      const id = text(params.sessionId).trim()
+      if (!id) throw userError('缺少 sessionId', '', 400)
+      if (typeof ctx.sessionController?.cancel !== 'function') throw userError('当前宿主不支持 cancel', '', 501)
+      await ctx.sessionController.cancel(id)
+      return { sessionId: id, cancelled: true }
+    }
+    if (action === 'archive_session') {
+      const id = text(params.sessionId).trim()
+      if (!id) throw userError('缺少 sessionId', '', 400)
+      if (typeof ctx.workspaceRegistry?.archiveSession !== 'function') throw userError('当前宿主不支持归档会话', '', 501)
+      await ctx.workspaceRegistry.archiveSession(id, { stopActivity: params.stopActivity !== false })
+      return { sessionId: id, archived: true }
+    }
+    if (action === 'supervision_status') {
+      const list = supervisor.list()
+      const history = supervisor.history({
+        sessionId: text(params.sessionId).trim(),
+        status: text(params.status).trim(),
+        limit: Math.min(50, Math.max(1, Number(params.limit) || 20)),
+      })
+      return { ...list, history }
+    }
+    if (action === 'supervision_control') {
+      const id = text(params.sessionId).trim()
+      const sub = text(params.action).trim()
+      if (!id) throw userError('缺少 sessionId', '', 400)
+      if (sub === 'adopt') {
+        const inspected = await readSession(ctx, id, AbortSignal.timeout(30_000))
+        const workspace = text(inspected.meta?.cwd).trim()
+        const objective = text(params.objective).trim() || extractTask(Array.isArray(inspected.events) ? inspected.events : []).text
+        if (!objective && !workspace) throw userError('该会话尚无目标和工作目录，请传入 objective', '', 400)
+        return { item: await supervisor.adopt(id, { objective, workspace }) }
+      }
+      if (!['pause', 'resume', 'rotate'].includes(sub)) throw userError('无效监工操作', '', 400)
+      return { item: await supervisor.control(id, sub) }
+    }
+    if (action === 'update_settings') {
+      const requestedSleep = params.supervision && typeof params.supervision === 'object'
+        ? params.supervision.sleepMode === undefined ? acceptanceSettings.supervision.sleepMode === true : params.supervision.sleepMode === true
+        : acceptanceSettings.supervision.sleepMode === true
+      const requestedBudget = typeof params.dailyBudgetUsd === 'number' && Number.isFinite(params.dailyBudgetUsd)
+        ? params.dailyBudgetUsd
+        : acceptanceSettings.dailyBudgetUsd
+      if (requestedSleep && !(requestedBudget > 0)) {
+        throw userError('睡眠托管需要大于 0 的 dailyBudgetUsd', '', 400)
+      }
+      if (typeof params.workflowInject === 'boolean') acceptanceSettings.workflowInject = params.workflowInject
+      if (typeof params.dailyBudgetUsd === 'number' && Number.isFinite(params.dailyBudgetUsd) && params.dailyBudgetUsd >= 0) {
+        acceptanceSettings.dailyBudgetUsd = params.dailyBudgetUsd
+      }
+      if (params.supervision && typeof params.supervision === 'object') {
+        acceptanceSettings.supervision = supervisionSettings({ ...acceptanceSettings.supervision, ...params.supervision })
+      }
+      acceptanceSettings.workflowVersion = 2
+      await mkdir(path.dirname(acceptanceSettingsFile), { recursive: true })
+      await writeFile(acceptanceSettingsFile, `${JSON.stringify(acceptanceSettings, null, 2)}\n`, 'utf8')
+      syncWorkflowSection()
+      await supervisor.refresh()
+      return { settings: acceptanceSettings }
+    }
+    if (action === 'autopilot_start') {
+      const job = start('autopilot', ({ setCancel, update, payload: savePayload }) => {
+        savePayload(params)
+        return beginClaude('autopilot', params, { setCancel, update })
+      }, { ...params, kind: 'autopilot', projectDir: params.projectDir || '', title: params.projectName || '' })
+      return { job: serialize(job) }
+    }
+    if (action === 'job_status') {
+      const id = text(params.jobId).trim()
+      if (id) {
+        const job = jobs.get(id)
+        if (!job) throw userError('任务不存在', '', 404)
+        return { job: serialize(job) }
+      }
+      return { jobs: listJobs().slice(0, 20) }
+    }
+    if (action === 'runs') {
+      const sub = text(params.action).trim()
+      if (sub === 'list') {
+        return { runs: autopilotRuns.list({ workspace: expand(params.projectDir || '') }) }
+      }
+      if (sub === 'create') {
+        const dir = expand(params.projectDir)
+        if (!dir || !isDir(dir)) throw userError('缺少有效的项目目录', '', 400)
+        const title = text(params.title).trim() || path.basename(dir)
+        const run = await autopilotRuns.createRun({
+          title,
+          workspace: dir,
+          agentPreset: text(params.agentPreset).trim(),
+          goal: text(params.goal).trim() || (params.milestones?.[0]?.objective || ''),
+          milestones: Array.isArray(params.milestones) ? params.milestones : [],
+        })
+        const dispatched = await launchMilestoneSession(run, run.milestones[0])
+        return { run: autopilotRuns.get(run.id), dispatched }
+      }
+      const runId = text(params.runId).trim()
+      if (!runId) throw userError('缺少 runId', '', 400)
+      if (sub === 'append') {
+        const added = await autopilotRuns.appendMilestone(runId, {
+          title: text(params.title).trim(),
+          objective: text(params.objective).trim(),
+          acceptance: Array.isArray(params.acceptance) ? params.acceptance : [],
+        })
+        let dispatched = null
+        if (added.shouldLaunchImmediately) dispatched = await launchMilestoneSession(added.run, added.milestone)
+        return { run: autopilotRuns.get(runId), milestone: added.milestone, dispatched }
+      }
+      if (['pause', 'resume', 'skip', 'delete'].includes(sub)) {
+        const outcome = await autopilotRuns.controlRun(runId, sub, { milestoneId: text(params.milestoneId).trim() })
+        if (sub === 'delete') return outcome
+        let dispatched = null
+        if (sub === 'pause' && outcome.activeSessionId) { try { await supervisor.control(outcome.activeSessionId, 'pause') } catch {} }
+        else if (sub === 'resume') {
+          if (outcome.activeSessionId) { try { await supervisor.control(outcome.activeSessionId, 'resume') } catch {} }
+          else if (outcome.nextPendingMilestone) dispatched = await launchMilestoneSession(outcome.run, outcome.nextPendingMilestone)
+        } else if (sub === 'skip') {
+          if (outcome.skippedSessionId) { try { await supervisor.control(outcome.skippedSessionId, 'pause') } catch {} }
+          if (outcome.nextPendingMilestone) dispatched = await launchMilestoneSession(outcome.run, outcome.nextPendingMilestone)
+        }
+        return { run: autopilotRuns.get(runId), dispatched }
+      }
+      throw userError('无效的 runs 操作', '', 400)
+    }
+    if (action === 'workflow') {
+      const sub = text(params.action).trim()
+      if (sub === 'projects') {
+        let sessions = []
+        try {
+          const listed = await ctx.sessionController.list({}, AbortSignal.timeout(15_000))
+          sessions = Array.isArray(listed?.items) ? listed.items : []
+        } catch {}
+        return {
+          projects: listWorkflowProjects({
+            runs: autopilotRuns.list(),
+            supervisionItems: supervisor.list().items,
+            history: await readHistory(),
+            sessions,
+          }),
+        }
+      }
+      const dir = expand(params.projectDir)
+      if (!dir) throw userError('缺少 projectDir', '', 400)
+      if (sub === 'decisions') {
+        const content = await readDecisionLedger(dir)
+        return { projectDir: dir, exists: Boolean(content), content }
+      }
+      if (sub === 'inspect') {
+        let sessionMetas = []
+        try {
+          const listed = await ctx.sessionController.list({}, AbortSignal.timeout(15_000))
+          sessionMetas = Array.isArray(listed?.items) ? listed.items : []
+        } catch {}
+        return buildProjectWorkflow({
+          projectDir: dir,
+          runs: autopilotRuns.list({ workspace: dir }),
+          supervisionItems: supervisor.list().items,
+          supervisionHistory: supervisor.history({ limit: 100 }).items,
+          sessionMetas,
+          readSessionEvents: (sid) => readSession(ctx, sid, AbortSignal.timeout(15_000)),
+          decisionsMarkdown: await readDecisionLedger(dir),
+        })
+      }
+      throw userError('无效的 workflow 操作', '', 400)
+    }
+    throw userError(`未知控制命令：${action}`, '', 400)
+  }
+
+  ctx.effect(() => {
+    let closed = false
+    const beatOnce = () => {
+      if (closed) return
+      controlBridge.hostHeartbeat({ version: '2.8.0' }).catch((error) => {
+        if (!closed) ctx.logger?.warn?.(`[claude-on-dsh:control] ${error.message}`)
+      })
+    }
+    const boot = setTimeout(beatOnce, 350)
+    const beat = setInterval(beatOnce, 10_000)
+    const poll = setInterval(() => {
+      if (closed) return
+      controlBridge.drain(handleControlAction).catch((error) => {
+        if (!closed) ctx.logger?.warn?.(`[claude-on-dsh:control] ${error.message}`)
+      })
+    }, 250)
+    boot.unref?.()
+    beat.unref?.()
+    poll.unref?.()
+    return () => {
+      closed = true
+      clearTimeout(boot)
+      clearInterval(beat)
+      clearInterval(poll)
+    }
+  }, 'claude-on-dsh: control MCP bridge')
 
   /**
    * Resolve when a Session's turn ends: `running` seen, then `idle`. Mirrors the
@@ -2698,7 +3216,101 @@ export function apply(ctx, config = {}) {
     return { sessionId, workspaceTitle: path.basename(dir), title, brief, reportPath, sent: false }
   }
 
+  async function runAutopilot(payload, onCancel) {
+    const projectDir = expand(payload.projectDir)
+    if (!projectDir) throw userError('缺少项目目录', '全自动启动需要一个已经存在的项目目录。', 400)
+    if (!isDir(projectDir)) throw userError(`项目目录不存在：${projectDir}`, '请先创建该目录，或在面板里重新选择。', 400)
+    const goal = text(payload.goal).trim()
+    if (goal.length < 4) throw userError('请先描述项目目标', '目标越具体，全自动规划和执行越准确。', 400)
+    const executable = engineExecutable()
+    if (!executable) {
+      throw userError('没有找到可用 Claude CLI / Agent SDK', '请安装 Claude Code 或配置 claudeCliPath / sdkPath。', 500)
+    }
+    const projectName = text(payload.projectName).trim() || path.basename(projectDir)
+    const preferences = text(payload.preferences).trim() || acceptanceSettings.supervision.decisionPreferences || '无额外偏好，按项目现有架构与最佳实践做出稳健选择。'
+    const prompt = prompts.render('autopilot', { projectName, projectDir, goal, preferences })
+    const result = await runClaudeFor({
+      executable,
+      prompt,
+      cwd: projectDir,
+      schema: AUTOPILOT_SCHEMA,
+      systemPrompt: prompts.render('commanderSystem'),
+      permissionMode: planningPermissionMode(payload.permissionMode, settings.permissionMode),
+      model: settings.model,
+      timeoutMs: settings.timeoutMs,
+      proxy: proxyInfo(),
+      label: 'autopilot',
+      onCancel,
+    })
+    const data = result.data || {}
+    const blockers = Array.isArray(data.blockers) ? data.blockers.map((item) => text(item).trim()).filter(Boolean) : []
+    const decisionsMade = Array.isArray(data.decisionsMade) ? data.decisionsMade : []
+    const title = text(data.projectTitle).trim() || projectName
+    const handoffPrompt = prompts.render('handoff', { title, body: text(data.dshPrompt).trim() })
+    if (blockers.length > 0) {
+      return {
+        ...result,
+        data: {
+          ...data,
+          projectTitle: title,
+          decisionsMade,
+          blockers,
+          handoffPrompt,
+          blocked: true,
+          dispatched: null,
+        },
+      }
+    }
+    if (decisionsMade.length) {
+      await appendDecisionLedger({
+        workspace: projectDir,
+        decisionsMade,
+        reason: `全自动开局规划：${title}`,
+        source: 'autopilot-plan',
+      })
+    }
+    const rawMilestones = Array.isArray(data.milestones) ? data.milestones : []
+    const milestones = rawMilestones.length > 1
+      ? rawMilestones
+      : normalizeMilestones(rawMilestones, {
+          title,
+          goal,
+          objective: text(data.dshPrompt).trim() || goal,
+          acceptance: data.acceptance,
+        })
+    const run = await autopilotRuns.createRun({
+      title,
+      workspace: projectDir,
+      agentPreset: payload.agentPreset || '',
+      goal,
+      summary: text(data.summary).trim(),
+      milestones,
+    })
+    const firstMilestone = run.milestones[0]
+    const dispatched = await launchMilestoneSession(run, firstMilestone, {
+      briefOverride: run.milestones.length === 1 ? handoffPrompt : '',
+      costUsd: result.costUsd,
+      durationMs: result.durationMs,
+    })
+    return {
+      ...result,
+      data: {
+        ...data,
+        projectTitle: title,
+        decisionsMade,
+        blockers: [],
+        handoffPrompt,
+        blocked: false,
+        run: autopilotRuns.get(run.id),
+        dispatched,
+      },
+    }
+  }
+
   function beginClaude(kind, payload, { setCancel } = {}) {
+    if (kind === 'autopilot') {
+      return { promise: runAutopilot(payload, setCancel) }
+    }
     if (kind === 'brief-session') {
       return { promise: runFirstQuestionInSession(payload, setCancel) }
     }
@@ -2830,6 +3442,9 @@ export function apply(ctx, config = {}) {
       objective: text(payload.goal).trim() || brief,
       workspace: projectDir,
       engine: payload.engine,
+      agentPreset,
+      runId: text(payload.runId).trim(),
+      milestoneId: text(payload.milestoneId).trim(),
     })
 
     // Full access = the danger-full-access preset: danger-full-access sandbox
@@ -3167,7 +3782,7 @@ export function apply(ctx, config = {}) {
         }
         const body = await readBody(request)
         const kind = text(body.kind)
-        if (!['brief', 'brief-session', 'refine', 'first-question', 'acceptance-brief', 'acceptance', 'devdoc'].includes(kind)) {
+        if (!['brief', 'brief-session', 'refine', 'autopilot', 'first-question', 'acceptance-brief', 'acceptance', 'devdoc'].includes(kind)) {
           throw userError('未知的任务类型')
         }
       const job = start(kind, ({ setCancel, update, payload: savePayload }) => {
@@ -3807,10 +4422,40 @@ export function apply(ctx, config = {}) {
         const info = await desktopConnectionInfo(request.method === 'POST' || new URL(request.url).searchParams.get('refresh') === '1')
         if (request.method === 'GET') return json(info)
         const body = await readBody(request)
-        if (body.action !== 'configure') throw userError('无效连接操作', '', 400)
+        if (!['configure', 'reconnect'].includes(body.action)) throw userError('无效连接操作', '', 400)
         if (body.configPath && body.configPath !== info.configPath) throw userError('桌面配置位置已变化，请刷新后确认。', '', 409)
-        const result = await desktopBridge.install(info)
-        return json({ ...await desktopConnectionInfo(), ...result })
+        const result = await desktopBridge.install({ ...info, dshExe: process.env.DSH_DESKTOP_EXE || '' })
+        let relaunched = false
+        const shouldLaunch = body.action === 'reconnect' || body.launch === true
+        if (shouldLaunch) {
+          const probe = await probeClaudeDesktop({ appPath: expand(settings.desktopAppPath) })
+          if (probe.running && body.action === 'reconnect') {
+            for (const proc of probe.processes || []) {
+              if (Number.isSafeInteger(proc.pid) && proc.pid > 0) {
+                try { process.kill(proc.pid) } catch {}
+              }
+            }
+            const stopDeadline = Date.now() + 4000
+            while (Date.now() < stopDeadline) {
+              const check = await probeClaudeDesktop({ appPath: expand(settings.desktopAppPath) })
+              if (!check.running) break
+              await new Promise((r) => setTimeout(r, 300))
+            }
+            openDesktop()
+            relaunched = true
+          } else if (!probe.running) {
+            openDesktop()
+            relaunched = true
+          }
+          if (relaunched) {
+            const waitDeadline = Date.now() + 8000
+            while (Date.now() < waitDeadline) {
+              if (desktopBridge.connection().connected) break
+              await new Promise((r) => setTimeout(r, 400))
+            }
+          }
+        }
+        return json({ ...await desktopConnectionInfo(true), ...result, relaunched })
       }),
     },
     {
@@ -3834,10 +4479,136 @@ export function apply(ctx, config = {}) {
             }
             return json({ item: await supervisor.adopt(id, { objective, workspace, engine: text(body.engine).trim() }) })
           }
-          if (!['pause', 'resume'].includes(body.action)) throw userError('无效监工操作', '', 400)
+          if (!['pause', 'resume', 'rotate'].includes(body.action)) throw userError('无效监工操作', '', 400)
           return json({ item: await supervisor.control(id, body.action) })
         }
         return json({ ...supervisor.list(), desktop: desktopBridge.connection() })
+      }),
+    },
+    {
+      path: '/decisions',
+      methods: ['GET'],
+      handler: endpoint(async (request) => {
+        const url = new URL(request.url)
+        const dir = expand(url.searchParams.get('projectDir') ?? '')
+        if (!dir || !isDir(dir)) return json({ exists: false, path: '', content: '' })
+        const file = path.join(dir, '.dsh', 'autopilot', 'decisions.md')
+        if (!isFile(file)) return json({ exists: false, path: file, content: '' })
+        const content = await readFile(file, 'utf8')
+        return json({ exists: true, path: file, content: content.slice(-30_000) })
+      }),
+    },
+    {
+      path: '/runs',
+      methods: ['GET', 'POST'],
+      handler: endpoint(async (request) => {
+        if (request.method === 'GET') {
+          const url = new URL(request.url)
+          const workspace = expand(url.searchParams.get('projectDir') ?? url.searchParams.get('workspace') ?? '')
+          return json({ runs: autopilotRuns.list({ workspace }), error: autopilotRuns.error() })
+        }
+        const body = await readBody(request)
+        const action = text(body.action).trim()
+        if (action === 'create') {
+          const projectDir = expand(body.projectDir)
+          if (!projectDir || !isDir(projectDir)) throw userError('缺少有效的项目目录', '', 400)
+          const title = text(body.title).trim() || path.basename(projectDir)
+          const goal = text(body.goal).trim()
+          const milestones = Array.isArray(body.milestones) ? body.milestones : []
+          const run = await autopilotRuns.createRun({
+            title,
+            workspace: projectDir,
+            agentPreset: text(body.agentPreset).trim(),
+            goal: goal || (milestones[0]?.objective || ''),
+            summary: text(body.summary).trim(),
+            milestones,
+          })
+          const dispatched = await launchMilestoneSession(run, run.milestones[0])
+          return json({ run: autopilotRuns.get(run.id), dispatched })
+        }
+        const runId = text(body.runId).trim()
+        if (!runId) throw userError('缺少多阶段任务 id', '', 400)
+        if (action === 'append') {
+          const added = await autopilotRuns.appendMilestone(runId, {
+            title: text(body.title).trim(),
+            objective: text(body.objective).trim(),
+            acceptance: Array.isArray(body.acceptance) ? body.acceptance : [],
+          })
+          let dispatched = null
+          if (added.shouldLaunchImmediately) {
+            dispatched = await launchMilestoneSession(added.run, added.milestone)
+          }
+          return json({ run: autopilotRuns.get(runId), milestone: added.milestone, dispatched })
+        }
+        if (['pause', 'resume', 'skip', 'delete'].includes(action)) {
+          const outcome = await autopilotRuns.controlRun(runId, action, { milestoneId: text(body.milestoneId).trim() })
+          if (action === 'delete') return json(outcome)
+          let dispatched = null
+          if (action === 'pause' && outcome.activeSessionId) {
+            try { await supervisor.control(outcome.activeSessionId, 'pause') } catch {}
+          } else if (action === 'resume') {
+            if (outcome.activeSessionId) {
+              try { await supervisor.control(outcome.activeSessionId, 'resume') } catch {}
+            } else if (outcome.nextPendingMilestone) {
+              dispatched = await launchMilestoneSession(outcome.run, outcome.nextPendingMilestone)
+            }
+          } else if (action === 'skip') {
+            if (outcome.skippedSessionId) {
+              try { await supervisor.control(outcome.skippedSessionId, 'pause') } catch {}
+            }
+            if (outcome.nextPendingMilestone) {
+              dispatched = await launchMilestoneSession(outcome.run, outcome.nextPendingMilestone)
+            }
+          }
+          return json({ run: autopilotRuns.get(runId), dispatched })
+        }
+        throw userError('无效的多阶段任务操作', '', 400)
+      }),
+    },
+    {
+      path: '/workflow/projects',
+      methods: ['GET'],
+      handler: endpoint(async () => {
+        let sessions = []
+        try {
+          const listed = await ctx.sessionController.list({}, AbortSignal.timeout(15_000))
+          sessions = Array.isArray(listed?.items) ? listed.items : []
+        } catch {}
+        const history = await readHistory()
+        const projects = listWorkflowProjects({
+          runs: autopilotRuns.list(),
+          supervisionItems: supervisor.list().items,
+          history,
+          sessions,
+        })
+        return json({ projects })
+      }),
+    },
+    {
+      path: '/workflow',
+      methods: ['GET'],
+      handler: endpoint(async (request) => {
+        const url = new URL(request.url)
+        const dir = expand(url.searchParams.get('projectDir') ?? '')
+        if (!dir) throw userError('请选择要查看工作流的项目目录', '', 400)
+        let sessionMetas = []
+        try {
+          const listed = await ctx.sessionController.list({}, AbortSignal.timeout(15_000))
+          sessionMetas = Array.isArray(listed?.items) ? listed.items : []
+        } catch {}
+        const supList = supervisor.list()
+        const supHist = supervisor.history({ limit: 500 })
+        const decisionsMarkdown = await readDecisionLedger(dir)
+        const data = await buildProjectWorkflow({
+          projectDir: dir,
+          runs: autopilotRuns.list({ workspace: dir }),
+          supervisionItems: supList.items,
+          supervisionHistory: supHist.items,
+          sessionMetas,
+          readSessionEvents: (sessionId) => readSession(ctx, sessionId, AbortSignal.timeout(15_000)),
+          decisionsMarkdown,
+        })
+        return json(data)
       }),
     },
     {
