@@ -328,6 +328,9 @@ window.__ModuleLoader__.load({
         supervisorSave: '保存设置',
         supervisorSaved: '监工设置已保存',
         supervisorConnectionTitle: 'Claude Desktop 连接',
+        supervisorConnectionTitleAntigravity: 'Antigravity (反重力) 连接',
+        supervisorClientClaudeDesktop: 'Claude Desktop',
+        supervisorClientAntigravity: 'Antigravity',
         supervisorConnectionConnected: 'MCP 已连接',
         supervisorConnectionRunning: '应用已运行 · MCP 未连接',
         supervisorConnectionStopped: '应用未运行',
@@ -335,6 +338,7 @@ window.__ModuleLoader__.load({
         supervisorConnectionInfo: 'MCP 不会自动新建桌面对话。无人值守请使用 CLI / SDK。',
         supervisorConnectionMissing: '尚未配置监工 MCP 服务器。',
         supervisorConnectionReload: '已配置，等待握手。请在 Claude Desktop 重载连接，或正常退出后重新打开。',
+        supervisorConnectionReloadAntigravity: '已配置，等待握手。请在 Antigravity 点击「... > MCP Servers」刷新重载，或重启 Antigravity。',
         supervisorRuntimeMissing: '没有找到可用的 Node 或 MCP 入口。',
         supervisorBridgeClient: 'MCP 客户端',
         supervisorBridgeBackup: '配置备份',
@@ -342,10 +346,15 @@ window.__ModuleLoader__.load({
         supervisorRefreshDesktop: '检测连接',
         supervisorConfigure: '配置并连接 MCP',
         supervisorConfigureConfirm: '写入 Claude Desktop 的 MCP 配置（含监工桥与 DSH 全能控制桥）；如果 Claude Desktop 尚未打开，将自动启动以立即连接。继续？',
+        supervisorConfigureConfirmAntigravity: '写入 Antigravity 的 MCP 配置（~/.gemini/config/mcp_config.json，含监工桥与 DSH 全能控制桥）；如果 Antigravity 尚未打开，将自动启动。继续？',
         supervisorReconnect: '重启并连接 Claude Desktop',
+        supervisorReconnectAntigravity: '重启并连接 Antigravity',
         supervisorReconnectStopped: '启动并连接 Claude Desktop',
+        supervisorReconnectStoppedAntigravity: '启动并连接 Antigravity',
         supervisorReconnectConfirm: 'Claude Desktop 正在运行，需要重启它才能加载新的 MCP 连接。现在重启 Claude Desktop 吗？',
+        supervisorReconnectConfirmAntigravity: 'Antigravity 正在运行。你也可以直接在 Antigravity 右上角「... > MCP Servers」里点刷新，或确认在此重启 Antigravity 加载新的 MCP 连接。现在重启吗？',
         supervisorOpenApp: '打开 Claude Desktop',
+        supervisorOpenAppAntigravity: '打开 Antigravity',
         supervisorManualReply: '手动提交判断',
         supervisorTask: '桌面待审任务',
         supervisorEvidence: '证据',
@@ -822,6 +831,9 @@ window.__ModuleLoader__.load({
         supervisorSave: 'Save settings',
         supervisorSaved: 'Monitor settings saved',
         supervisorConnectionTitle: 'Claude Desktop connection',
+        supervisorConnectionTitleAntigravity: 'Antigravity connection',
+        supervisorClientClaudeDesktop: 'Claude Desktop',
+        supervisorClientAntigravity: 'Antigravity',
         supervisorConnectionConnected: 'MCP connected',
         supervisorConnectionRunning: 'App running · MCP not connected',
         supervisorConnectionStopped: 'App not running',
@@ -829,6 +841,7 @@ window.__ModuleLoader__.load({
         supervisorConnectionInfo: 'MCP cannot start a Desktop chat. Use CLI / SDK for unattended reviews.',
         supervisorConnectionMissing: 'The monitor MCP server has not been configured.',
         supervisorConnectionReload: 'Configured, awaiting handshake. Reload the connection in Claude Desktop or quit and reopen the app.',
+        supervisorConnectionReloadAntigravity: 'Configured, awaiting handshake. Refresh MCP Servers in Antigravity (... > MCP Servers) or restart Antigravity.',
         supervisorRuntimeMissing: 'Node or the MCP entry point was not found.',
         supervisorBridgeClient: 'MCP client',
         supervisorBridgeBackup: 'Configuration backup',
@@ -836,10 +849,15 @@ window.__ModuleLoader__.load({
         supervisorRefreshDesktop: 'Check connection',
         supervisorConfigure: 'Configure & connect MCP',
         supervisorConfigureConfirm: 'Write Claude Desktop MCP config (supervisor + DSH control bridges) and launch Claude Desktop if it is not running yet?',
+        supervisorConfigureConfirmAntigravity: 'Write Antigravity MCP config (~/.gemini/config/mcp_config.json, supervisor + DSH control bridges) and launch Antigravity if it is not running yet?',
         supervisorReconnect: 'Restart & connect Claude Desktop',
+        supervisorReconnectAntigravity: 'Restart & connect Antigravity',
         supervisorReconnectStopped: 'Launch & connect Claude Desktop',
+        supervisorReconnectStoppedAntigravity: 'Launch & connect Antigravity',
         supervisorReconnectConfirm: 'Claude Desktop is running and must restart to load the new MCP config. Restart Claude Desktop now?',
+        supervisorReconnectConfirmAntigravity: 'Antigravity is running. You can refresh MCP Servers inside Antigravity, or restart Antigravity now to load the new MCP config. Restart now?',
         supervisorOpenApp: 'Open Claude Desktop',
+        supervisorOpenAppAntigravity: 'Open Antigravity',
         supervisorManualReply: 'Submit a decision manually',
         supervisorTask: 'Pending Desktop task',
         supervisorEvidence: 'Evidence',
@@ -1811,12 +1829,28 @@ window.__ModuleLoader__.load({
         const loaded = await loadSupervisionHistory()
         if (loaded) setToast(tt('supervisorHistoryRefreshed'))
       }
-      async function configureDesktopBridge() {
-        if (!desktopStatus?.bridgeReady || desktopBusy || !window.confirm(tt('supervisorConfigureConfirm'))) return
+      async function selectDesktopClient(nextClient) {
+        if (desktopBusy || !nextClient || nextClient === (desktopStatus?.client || 'claude-desktop')) return
         setDesktopBusy(true)
         ++desktopStatusRequest.current
         try {
-          const result = await request('/supervision/desktop/status', { method: 'POST', body: JSON.stringify({ action: 'configure', configPath: desktopStatus.configPath, launch: true }) })
+          const result = await request('/supervision/desktop/status', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'select', client: nextClient }),
+          })
+          setDesktopStatus(result)
+          setDesktopStatusError('')
+          setDesktopBackup('')
+        } catch (error) { setDesktopStatusError(error.message) }
+        finally { setDesktopBusy(false) }
+      }
+      async function configureDesktopBridge() {
+        const isAg = desktopStatus?.client === 'antigravity'
+        if (!desktopStatus?.bridgeReady || desktopBusy || !window.confirm(tt(isAg ? 'supervisorConfigureConfirmAntigravity' : 'supervisorConfigureConfirm'))) return
+        setDesktopBusy(true)
+        ++desktopStatusRequest.current
+        try {
+          const result = await request('/supervision/desktop/status', { method: 'POST', body: JSON.stringify({ action: 'configure', client: desktopStatus.client || 'claude-desktop', configPath: desktopStatus.configPath, launch: true }) })
           setDesktopStatus(result)
           if (result.backupPath) setDesktopBackup(result.backupPath)
           await refreshDesktopStatus(true)
@@ -1824,12 +1858,13 @@ window.__ModuleLoader__.load({
         finally { setDesktopBusy(false) }
       }
       async function reconnectDesktopBridge() {
+        const isAg = desktopStatus?.client === 'antigravity'
         if (!desktopStatus?.bridgeReady || desktopBusy) return
-        if (desktopStatus.applicationRunning && !window.confirm(tt('supervisorReconnectConfirm'))) return
+        if (desktopStatus.applicationRunning && !window.confirm(tt(isAg ? 'supervisorReconnectConfirmAntigravity' : 'supervisorReconnectConfirm'))) return
         setDesktopBusy(true)
         ++desktopStatusRequest.current
         try {
-          const result = await request('/supervision/desktop/status', { method: 'POST', body: JSON.stringify({ action: 'reconnect', configPath: desktopStatus.configPath }) })
+          const result = await request('/supervision/desktop/status', { method: 'POST', body: JSON.stringify({ action: 'reconnect', client: desktopStatus.client || 'claude-desktop', configPath: desktopStatus.configPath }) })
           setDesktopStatus(result)
           if (result.backupPath) setDesktopBackup(result.backupPath)
           await refreshDesktopStatus(true)
@@ -1838,7 +1873,7 @@ window.__ModuleLoader__.load({
       }
       async function openSupervisorDesktop() {
         try {
-          await request('/supervision/desktop/open', { method: 'POST', body: '{}' })
+          await request('/supervision/desktop/open', { method: 'POST', body: JSON.stringify({ client: desktopStatus?.client || 'claude-desktop' }) })
           await refreshDesktopStatus(true)
         } catch (error) { setDesktopStatusError(error.message) }
       }
@@ -2807,13 +2842,28 @@ window.__ModuleLoader__.load({
       }[desktopState] || 'supervisorConnectionUnknown')
 
       function renderDesktopConnection() {
+        const activeClient = desktopStatus?.client === 'antigravity' ? 'antigravity' : 'claude-desktop'
+        const isAg = activeClient === 'antigravity'
         const detail = desktopStatus?.configError || desktopStatus?.processNote || (desktopStatus && (
           !desktopStatus.bridgeReady ? tt('supervisorRuntimeMissing')
-            : desktopStatus.needsReload ? tt('supervisorConnectionReload')
+            : desktopStatus.needsReload ? tt(isAg ? 'supervisorConnectionReloadAntigravity' : 'supervisorConnectionReload')
               : !desktopStatus.mcpConfigured && !desktopConnected ? tt('supervisorConnectionMissing') : ''))
         return h('section', { className: 'cc-monitorBand' },
           h('div', { className: 'cc-monitorSectionHead' },
-            h('h2', { className: 'cc-cardTitle' }, tt('supervisorConnectionTitle')),
+            h('h2', { className: 'cc-cardTitle' }, tt(isAg ? 'supervisorConnectionTitleAntigravity' : 'supervisorConnectionTitle')),
+            h('div', { className: 'cc-wfFilterPills', role: 'group', 'aria-label': tt('supervisorBridgeClient') },
+              h('button', {
+                type: 'button',
+                className: `cc-wfPill${!isAg ? ' on' : ''}`,
+                disabled: desktopBusy,
+                onClick: () => selectDesktopClient('claude-desktop'),
+              }, tt('supervisorClientClaudeDesktop')),
+              h('button', {
+                type: 'button',
+                className: `cc-wfPill${isAg ? ' on' : ''}`,
+                disabled: desktopBusy,
+                onClick: () => selectDesktopClient('antigravity'),
+              }, tt('supervisorClientAntigravity'))),
             h(Chip, { on: desktopConnected, warn: desktopState === 'running-unconnected', label: connectionLabel,
               hint: desktopStatus?.lastHeartbeatAt && desktopConnected ? timeText(desktopStatus.lastHeartbeatAt) : '' })),
           detail ? h('p', { className: 'cc-hint' }, detail) : null,
@@ -2829,8 +2879,12 @@ window.__ModuleLoader__.load({
               onClick: configureDesktopBridge }, tt('supervisorConfigure')) : null,
             desktopStatus?.mcpConfigured && !desktopConnected ? h(Button, { variant: 'primary', busy: desktopBusy,
               disabled: desktopBusy || !desktopStatus?.bridgeReady || Boolean(desktopStatus?.configError),
-              onClick: reconnectDesktopBridge }, tt(desktopState === 'not-running' ? 'supervisorReconnectStopped' : 'supervisorReconnect')) : null,
-            desktopState === 'not-running' && !desktopStatus?.mcpConfigured ? h(Button, { variant: 'ghost', onClick: openSupervisorDesktop }, tt('supervisorOpenApp')) : null))
+              onClick: reconnectDesktopBridge }, tt(
+                desktopState === 'not-running'
+                  ? (isAg ? 'supervisorReconnectStoppedAntigravity' : 'supervisorReconnectStopped')
+                  : (isAg ? 'supervisorReconnectAntigravity' : 'supervisorReconnect'),
+              )) : null,
+            desktopState === 'not-running' && !desktopStatus?.mcpConfigured ? h(Button, { variant: 'ghost', onClick: openSupervisorDesktop }, tt(isAg ? 'supervisorOpenAppAntigravity' : 'supervisorOpenApp')) : null))
       }
 
       /** What the live injection is actually doing, not what the switch says. */

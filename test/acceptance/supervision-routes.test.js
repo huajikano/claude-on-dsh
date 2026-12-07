@@ -301,3 +301,38 @@ test('a paused session reports its phase and is not monitored', async (t) => {
   assert.equal(row.monitored, false)
   assert.equal(row.supervisionPhase, 'paused')
 })
+
+test('Desktop connector switches cleanly between Claude Desktop and Antigravity including 0-byte mcp_config.json', async (t) => {
+  const h = await setup(t, { desktop: true })
+  const agConfigPath = path.join(h.root, 'userprofile', '.gemini', 'config', 'mcp_config.json')
+  await mkdir(path.dirname(agConfigPath), { recursive: true })
+  await writeFile(agConfigPath, '')
+
+  const switched = await h.invoke('POST', '/supervision/desktop/status', { action: 'select', client: 'antigravity' })
+  assert.equal(switched.status, 200)
+  assert.equal(switched.body.client, 'antigravity')
+  assert.equal(switched.body.configPath, agConfigPath)
+  assert.equal(switched.body.configError, '')
+  assert.equal(switched.body.mcpConfigured, false)
+
+  const configured = await h.invoke('POST', '/supervision/desktop/status', {
+    action: 'configure',
+    client: 'antigravity',
+    configPath: agConfigPath,
+  })
+  assert.equal(configured.status, 200)
+  assert.equal(configured.body.client, 'antigravity')
+  assert.equal(configured.body.mcpConfigured, true)
+
+  const written = JSON.parse(await readFile(agConfigPath, 'utf8'))
+  assert.ok(written.mcpServers[DESKTOP_MCP_NAME])
+  assert.ok(written.mcpServers['dsh-control'])
+
+  const diskSettings = JSON.parse(await readFile(path.join(h.root, 'claude-on-dsh', 'settings.json'), 'utf8'))
+  assert.equal(diskSettings.desktopClient, 'antigravity')
+
+  const back = await h.invoke('POST', '/supervision/desktop/status', { action: 'select', client: 'claude-desktop' })
+  assert.equal(back.status, 200)
+  assert.equal(back.body.client, 'claude-desktop')
+  assert.equal(back.body.configPath, path.join(h.root, 'desktop', 'claude_desktop_config.json'))
+})

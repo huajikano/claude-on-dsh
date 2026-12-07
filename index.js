@@ -22,7 +22,15 @@ import { attachReviewPrompt } from './lib/acceptance/review.js'
 import { attachSupervision } from './lib/supervision.js'
 import { buildMilestoneBrief, createAutopilotRuns, normalizeMilestones } from './lib/autopilot-runs.js'
 import { buildProjectWorkflow, listWorkflowProjects, summarizeSessionEvents } from './lib/workflow-view.js'
-import { DesktopSupervisionBridge, desktopConnectionState, probeClaudeDesktop, desktopConfigCandidates, desktopNodeExecutable } from './lib/desktop-supervision-bridge.js'
+import {
+  DesktopSupervisionBridge,
+  desktopClientLabel,
+  desktopConfigCandidates,
+  desktopConnectionState,
+  desktopNodeExecutable,
+  normalizeDesktopClient,
+  probeDesktopClient,
+} from './lib/desktop-supervision-bridge.js'
 import { DshControlBridge } from './lib/dsh-control-bridge.js'
 import { fileURLToPath } from 'node:url'
 import { buildSupervisionPrompt, isActivelyMonitored, migrateWorkflowSettings, supervisionSettings, SUPERVISION_SCHEMA } from './lib/supervision-policy.js'
@@ -67,6 +75,7 @@ const HISTORY_KEEP = 24
 const DEFAULTS = {
   claudeCliPath: '',
   desktopAppPath: '',
+  antigravityAppPath: '',
   ccSwitchPath: 'D:\\CC Switch\\cc-switch.exe',
   permissionMode: 'plan',
   permissionPreset: 'danger-full-access',
@@ -463,6 +472,31 @@ function findDesktop(configured) {
     if (candidate && isFile(candidate)) return { path: candidate, source: 'local' }
   }
   return { path: '', source: '' }
+}
+
+function findAntigravity(configured) {
+  const explicit = expand(configured)
+  if (explicit && isFile(explicit)) return { path: explicit, source: 'config' }
+
+  const localAppData = text(process.env.LOCALAPPDATA)
+  const programFiles = text(process.env.ProgramFiles) || 'C:\\Program Files'
+  const home = os.homedir()
+  const candidates = [
+    localAppData ? path.join(localAppData, 'Programs', 'antigravity', 'Antigravity.exe') : '',
+    localAppData ? path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe') : '',
+    path.join(programFiles, 'Antigravity', 'Antigravity.exe'),
+    path.join(home, 'AppData', 'Local', 'Programs', 'antigravity', 'Antigravity.exe'),
+  ]
+  for (const candidate of candidates) {
+    if (candidate && isFile(candidate)) return { path: candidate, source: 'local' }
+  }
+  return { path: '', source: '' }
+}
+
+function findDesktopClient(client, settings) {
+  return normalizeDesktopClient(client) === 'antigravity'
+    ? findAntigravity(settings.antigravityAppPath)
+    : findDesktop(settings.desktopAppPath)
 }
 
 function findCcSwitch(configured) {
@@ -1276,6 +1310,7 @@ export function apply(ctx, config = {}) {
   const settings = {
     claudeCliPath: text(config.claudeCliPath, DEFAULTS.claudeCliPath),
     desktopAppPath: text(config.desktopAppPath, DEFAULTS.desktopAppPath),
+    antigravityAppPath: text(config.antigravityAppPath, DEFAULTS.antigravityAppPath),
     ccSwitchPath: text(config.ccSwitchPath, DEFAULTS.ccSwitchPath),
     permissionMode: normalizeMode(config.permissionMode, DEFAULTS.permissionMode),
     permissionPreset: text(config.permissionPreset, DEFAULTS.permissionPreset).trim() || DEFAULTS.permissionPreset,
@@ -1308,6 +1343,7 @@ export function apply(ctx, config = {}) {
     defaultAction: 'none',
     dailyBudgetUsd: 5,
     taskMode: 'execute',
+    desktopClient: 'claude-desktop',
     // Whether every DSH conversation carries the workflow discipline section.
     workflowInject: false,
   }
@@ -1327,6 +1363,7 @@ export function apply(ctx, config = {}) {
   if (!['claude', 'none'].includes(acceptanceSettings.defaultAction)) {
     acceptanceSettings.defaultAction = 'none'
   }
+  acceptanceSettings.desktopClient = normalizeDesktopClient(acceptanceSettings.desktopClient)
   if (acceptanceSettings.supervision.sleepMode) {
     // Sleep mode must not open an interactive acceptance question while the
     // operator is away; the global supervisor is the sole automatic owner.
@@ -1969,22 +2006,27 @@ export function apply(ctx, config = {}) {
   const desktopBridge = new DesktopSupervisionBridge({ home: path.resolve(dshHome()) })
   const desktopEntry = fileURLToPath(new URL('./bin/desktop-supervision-mcp.mjs', import.meta.url))
   const controlEntry = fileURLToPath(new URL('./bin/dsh-control-mcp.mjs', import.meta.url))
-  let desktopProcessCache = { at: 0, value: null }, desktopProbe
-  async function desktopConnectionInfo(force = false) {
-    if (force || !desktopProcessCache.value || Date.now() - desktopProcessCache.at > 15_000) {
-      desktopProbe ||= probeClaudeDesktop({ appPath: expand(settings.desktopAppPath) }).then((value) => {
-        desktopProcessCache = { at: Date.now(), value }
-      }).finally(() => { desktopProbe = null })
-      await desktopProbe
+  const desktopProcessCache = {}
+  const desktopProbes = {}
+  async function desktopConnectionInfo(force = false, requestedClient = '') {
+    const client = normalizeDesktopClient(requestedClient || acceptanceSettings.desktopClient)
+    const configuredAppPath = client === 'antigravity' ? expand(settings.antigravityAppPath) : expand(settings.desktopAppPath)
+    const cached = desktopProcessCache[client]
+    if (force || !cached?.value || Date.now() - cached.at > 15_000) {
+      desktopProbes[client] ||= probeDesktopClient(client, { appPath: configuredAppPath }).then((value) => {
+        desktopProcessCache[client] = { at: Date.now(), value }
+      }).finally(() => { desktopProbes[client] = null })
+      await desktopProbes[client]
     }
-    const application = desktopProcessCache.value
-    const appPath = (application.processes.find((item) => item.hasWindow) || application.processes[0])?.path || findDesktop(settings.desktopAppPath).path
-    const configPath = desktopConfigCandidates({ appPath, explicit: expand(config.desktopConfigPath) })[0] || ''
+    const application = desktopProcessCache[client].value
+    const appPath = (application.processes.find((item) => item.hasWindow) || application.processes[0])?.path || findDesktopClient(client, settings).path
+    const explicitConfig = client === 'antigravity' ? expand(config.antigravityConfigPath) : expand(config.desktopConfigPath)
+    const configPath = desktopConfigCandidates({ client, appPath, explicit: explicitConfig })[0] || ''
     const nodePath = desktopNodeExecutable(desktopBridge.home, expand(config.desktopBridgeNodePath))
     const entryPath = isFile(desktopEntry) ? desktopEntry : ''
     const controlEntryPath = isFile(controlEntry) ? controlEntry : ''
-    const configuration = configPath ? desktopBridge.configuration(configPath, nodePath, entryPath) : { configured: false, configPath }
-    return { ...desktopConnectionState({ application, configuration, connection: desktopBridge.connection(), nodePath, entryPath }), nodePath, entryPath, controlEntryPath }
+    const configuration = configPath ? desktopBridge.configuration(configPath, nodePath, entryPath, client) : { configured: false, configPath }
+    return { ...desktopConnectionState({ client, application, configuration, connection: desktopBridge.connection(), nodePath, entryPath }), nodePath, entryPath, controlEntryPath }
   }
   let decisionLedgerWrites = Promise.resolve()
   function appendDecisionLedger({ workspace, sessionId = '', decisionsMade = [], reason = '', source = 'supervisor' }) {
@@ -3669,16 +3711,20 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  function openDesktop() {
-    const desktop = findDesktop(settings.desktopAppPath)
+  function openDesktop(requestedClient = '') {
+    const client = normalizeDesktopClient(requestedClient || acceptanceSettings.desktopClient)
+    const label = desktopClientLabel(client)
+    const desktop = findDesktopClient(client, settings)
     if (!desktop.path) {
       throw userError(
-        '没有找到 Claude 桌面版',
-        '请在 cordis.patch.yml 的本插件行里设置 desktopAppPath。',
+        `没有找到 ${label}`,
+        client === 'antigravity'
+          ? '请在 cordis.patch.yml 的本插件行里设置 antigravityAppPath。'
+          : '请在 cordis.patch.yml 的本插件行里设置 desktopAppPath。',
       )
     }
     try {
-      return { pid: launchDetached(desktop.path), path: desktop.path }
+      return { pid: launchDetached(desktop.path), path: desktop.path, client }
     } catch (error) {
       // MSIX packages sometimes refuse a direct spawn; the shell `start`
       // activation path still reaches the same executable.
@@ -3686,17 +3732,20 @@ export function apply(ctx, config = {}) {
         return {
           pid: launchDetached('cmd.exe', ['/d', '/s', '/c', 'start', '""', `"${desktop.path}"`]),
           path: desktop.path,
+          client,
         }
       } catch {
-        throw userError('无法启动 Claude 桌面版', messageOf(error))
+        throw userError(`无法启动 ${label}`, messageOf(error))
       }
     }
   }
 
-  async function openDesktopForSupervision() {
-    const application = await probeClaudeDesktop({ appPath: expand(settings.desktopAppPath) })
+  async function openDesktopForSupervision(requestedClient = '') {
+    const client = normalizeDesktopClient(requestedClient || acceptanceSettings.desktopClient)
+    const configuredAppPath = client === 'antigravity' ? expand(settings.antigravityAppPath) : expand(settings.desktopAppPath)
+    const application = await probeDesktopClient(client, { appPath: configuredAppPath })
     const running = application.processes.find((item) => item.hasWindow) || application.processes[0]
-    return running ? { pid: running.pid, path: running.path, alreadyRunning: true } : openDesktop()
+    return running ? { pid: running.pid, path: running.path, client, alreadyRunning: true } : openDesktop(client)
   }
 
   function openCcSwitch() {
@@ -4419,16 +4468,33 @@ export function apply(ctx, config = {}) {
       path: '/supervision/desktop/status',
       methods: ['GET', 'POST'],
       handler: endpoint(async (request) => {
-        const info = await desktopConnectionInfo(request.method === 'POST' || new URL(request.url).searchParams.get('refresh') === '1')
-        if (request.method === 'GET') return json(info)
+        const url = new URL(request.url)
+        if (request.method === 'GET') {
+          const reqClient = url.searchParams.get('client') || ''
+          return json(await desktopConnectionInfo(url.searchParams.get('refresh') === '1', reqClient))
+        }
         const body = await readBody(request)
+        const targetClient = normalizeDesktopClient(body.client || acceptanceSettings.desktopClient)
+        if (body.action === 'select') {
+          acceptanceSettings.desktopClient = targetClient
+          await mkdir(path.dirname(acceptanceSettingsFile), { recursive: true })
+          await writeFile(acceptanceSettingsFile, `${JSON.stringify(acceptanceSettings, null, 2)}\n`, 'utf8')
+          return json(await desktopConnectionInfo(true, targetClient))
+        }
         if (!['configure', 'reconnect'].includes(body.action)) throw userError('无效连接操作', '', 400)
+        if (body.client) {
+          acceptanceSettings.desktopClient = targetClient
+          await mkdir(path.dirname(acceptanceSettingsFile), { recursive: true })
+          await writeFile(acceptanceSettingsFile, `${JSON.stringify(acceptanceSettings, null, 2)}\n`, 'utf8')
+        }
+        const info = await desktopConnectionInfo(true, targetClient)
         if (body.configPath && body.configPath !== info.configPath) throw userError('桌面配置位置已变化，请刷新后确认。', '', 409)
-        const result = await desktopBridge.install({ ...info, dshExe: process.env.DSH_DESKTOP_EXE || '' })
+        const result = await desktopBridge.install({ ...info, client: targetClient, dshExe: process.env.DSH_DESKTOP_EXE || '' })
         let relaunched = false
         const shouldLaunch = body.action === 'reconnect' || body.launch === true
         if (shouldLaunch) {
-          const probe = await probeClaudeDesktop({ appPath: expand(settings.desktopAppPath) })
+          const configuredAppPath = targetClient === 'antigravity' ? expand(settings.antigravityAppPath) : expand(settings.desktopAppPath)
+          const probe = await probeDesktopClient(targetClient, { appPath: configuredAppPath })
           if (probe.running && body.action === 'reconnect') {
             for (const proc of probe.processes || []) {
               if (Number.isSafeInteger(proc.pid) && proc.pid > 0) {
@@ -4437,14 +4503,14 @@ export function apply(ctx, config = {}) {
             }
             const stopDeadline = Date.now() + 4000
             while (Date.now() < stopDeadline) {
-              const check = await probeClaudeDesktop({ appPath: expand(settings.desktopAppPath) })
+              const check = await probeDesktopClient(targetClient, { appPath: configuredAppPath })
               if (!check.running) break
               await new Promise((r) => setTimeout(r, 300))
             }
-            openDesktop()
+            openDesktop(targetClient)
             relaunched = true
           } else if (!probe.running) {
-            openDesktop()
+            openDesktop(targetClient)
             relaunched = true
           }
           if (relaunched) {
@@ -4455,7 +4521,7 @@ export function apply(ctx, config = {}) {
             }
           }
         }
-        return json({ ...await desktopConnectionInfo(true), ...result, relaunched })
+        return json({ ...await desktopConnectionInfo(true, targetClient), ...result, relaunched })
       }),
     },
     {
@@ -4614,7 +4680,10 @@ export function apply(ctx, config = {}) {
     {
       path: '/supervision/desktop/open',
       methods: ['POST'],
-      handler: endpoint(async () => json(await openDesktopForSupervision())),
+      handler: endpoint(async (request) => {
+        const body = await readBody(request)
+        return json(await openDesktopForSupervision(body.client || ''))
+      }),
     },
     {
       path: '/supervision/desktop',
